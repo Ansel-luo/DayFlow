@@ -1,9 +1,6 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.os.Bundle;
-import android.view.View;
-import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -12,7 +9,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.TemporalAdjusters;
 
-public class TemplateStatsActivity extends Activity {
+public class TemplateStatsActivity extends ThemedActivity {
     public static final String EXTRA_TEMPLATE_ID = "template_id";
     public static final String EXTRA_TEMPLATE_TITLE = "template_title";
     public static final String EXTRA_TEMPLATE_TYPE = "template_type";
@@ -38,7 +35,6 @@ public class TemplateStatsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_template_stats);
         db = EventDb.get(this);
         templateId = getIntent().getLongExtra(EXTRA_TEMPLATE_ID, -1L);
@@ -75,14 +71,6 @@ public class TemplateStatsActivity extends Activity {
         findViewById(R.id.btnPrevPeriod).setOnClickListener(v -> shiftPeriod(-1));
         findViewById(R.id.btnNextPeriod).setOnClickListener(v -> shiftPeriod(1));
         updateTabs();
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void switchMode(int newMode) {

@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -47,7 +46,6 @@ public class StatsActivity extends PageActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_stats);
         db = EventDb.get(this);
         if (savedInstanceState != null) {
@@ -63,14 +61,6 @@ public class StatsActivity extends PageActivity {
         bindViews();
         bindActions();
         updateTabs();
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void bindViews() {

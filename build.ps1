@@ -40,7 +40,7 @@ $classes = Join-Path $build 'classes'
 $dex = Join-Path $build 'dex'
 $dist = Join-Path $root 'dist'
 $ksDir = Join-Path $root 'keystore'
-$apk = Join-Path $dist 'DayFlow-v5.1.0.apk'
+$apk = Join-Path $dist 'DayFlow-v5.1.1.apk'
 
 if ($Clean) {
     foreach ($name in @('gen', 'classes', 'dex', 'res.zip', 'unaligned.apk', 'staged.apk', 'aligned.apk')) {
@@ -81,8 +81,8 @@ Write-Host '==> 2/6 aapt2 link'
     --custom-package com.luohaowen.dayflow `
     --min-sdk-version 26 `
     --target-sdk-version 34 `
-    --version-code 24 `
-    --version-name 5.1.0 `
+    --version-code 25 `
+    --version-name 5.1.1 `
     --auto-add-overlay `
     $resZip
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }

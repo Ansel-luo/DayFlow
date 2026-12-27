@@ -17,7 +17,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class ReviewActivity extends Activity {
+public class ReviewActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
     public static final String EXTRA_FORCE = "force";
     public static volatile boolean isVisible = false;
@@ -85,11 +85,6 @@ public class ReviewActivity extends Activity {
             }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             applyImmersive();
-        } else {
-            window.setStatusBarColor(getColor(R.color.bg));
-            window.setNavigationBarColor(getColor(R.color.bg));
-            window.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
     }
 

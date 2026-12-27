@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
@@ -8,7 +7,7 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 /** 四个主页面共用的左右滑切页与底部导航。 */
-public abstract class PageActivity extends Activity {
+public abstract class PageActivity extends ThemedActivity {
     public static final String EXTRA_HOSTED = "pager_hosted";
     private float pageDownX;
     private float pageDownY;

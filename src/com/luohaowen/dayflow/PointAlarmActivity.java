@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.os.Build;
@@ -9,7 +8,7 @@ import android.view.WindowManager;
 import android.widget.TextView;
 
 /** 只显示响铃时间和任务，锁屏上不提供编辑日程的入口。 */
-public class PointAlarmActivity extends Activity {
+public class PointAlarmActivity extends ThemedActivity {
     private int notificationId;
 
     static Intent intent(android.content.Context context, Event event, boolean end) {

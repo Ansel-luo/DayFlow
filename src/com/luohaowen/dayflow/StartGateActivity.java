@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -15,7 +14,7 @@ import android.widget.Toast;
 
 import java.util.Random;
 
-public class StartGateActivity extends Activity {
+public class StartGateActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
     public static volatile boolean isVisible = false;
 

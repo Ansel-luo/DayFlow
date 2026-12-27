@@ -62,6 +62,32 @@
 
             <TextView
                 style="@style/FieldLabel"
+                android:text="主题颜色" />
+
+            <RadioGroup
+                android:id="@+id/themeOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/bg_card"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp">
+
+                <RadioButton
+                    android:id="@+id/themeLight"
+                    style="@style/ThemeChoice"
+                    android:text="亮色 · 深色字" />
+
+                <RadioButton
+                    android:id="@+id/themeDark"
+                    style="@style/ThemeChoice"
+                    android:text="暗色 · 浅色字" />
+            </RadioGroup>
+
+            <TextView
+                style="@style/FieldLabel"
                 android:text="全局壁纸" />
 
             <LinearLayout
@@ -74,7 +100,7 @@
 
                 <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="190dp"
+                    android:layout_height="140dp"
                     android:background="@drawable/bg_input">
 
                     <ImageView
@@ -131,34 +157,32 @@
                         android:textSize="14sp"
                         android:visibility="gone" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAlphaLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="壁纸不透明度  60%"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seekAlpha"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:max="100"
+                    android:progress="60" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="2dp"
+                    android:text="拖动滑块实时预览，数值越高，所有页面的壁纸越清晰。"
+                    android:textColor="@color/ink_mute"
+                    android:textSize="12sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvAlphaLabel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="壁纸不透明度  60%"
-                android:textColor="@color/ink"
-                android:textSize="14sp" />
-
-            <SeekBar
-                android:id="@+id/seekAlpha"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:progress="60" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="2dp"
-                android:text="拖动滑块实时预览，数值越高，所有页面的壁纸越清晰。"
-                android:textColor="@color/ink_mute"
-                android:textSize="12sp" />
 
             <TextView
                 style="@style/FieldLabel"

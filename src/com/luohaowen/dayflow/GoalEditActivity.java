@@ -1,15 +1,13 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.view.View;
-import android.view.Window;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class GoalEditActivity extends Activity {
+public class GoalEditActivity extends ThemedActivity {
     public static final String EXTRA_GOAL_ID = "goal_id";
 
     private EventDb db;
@@ -21,7 +19,6 @@ public class GoalEditActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_goal_edit);
         db = EventDb.get(this);
         goalId = getIntent().getLongExtra(EXTRA_GOAL_ID, -1L);
@@ -40,14 +37,6 @@ public class GoalEditActivity extends Activity {
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnSaveGoal).setOnClickListener(v -> saveGoal());
         btnDeleteGoal.setOnClickListener(v -> confirmDelete());
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void saveGoal() {

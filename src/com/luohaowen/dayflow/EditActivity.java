@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
@@ -11,7 +10,6 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.view.Window;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -23,7 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
-public class EditActivity extends Activity {
+public class EditActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
     static final String EXTRA_MOVE_TO = "move_to";
     public static final String EXTRA_DATE = "date";
@@ -94,7 +92,6 @@ public class EditActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_edit);
 
         db = EventDb.get(this);
@@ -198,14 +195,6 @@ public class EditActivity extends Activity {
         selectedTimerMode = state.getBoolean("timer_mode", true);
         selectedSoundUri = state.getString("sound_uri", "");
         selectedTemplateId = state.getLong("template_id", -1L);
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private LocalDate parseDate(String value) {

@@ -1,12 +1,10 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -14,7 +12,7 @@ import android.widget.Toast;
 import java.time.LocalDate;
 import java.util.List;
 
-public class UnfinishedActivity extends Activity {
+public class UnfinishedActivity extends ThemedActivity {
     private EventDb db;
     private LinearLayout container;
     private TextView tvCount;
@@ -23,21 +21,12 @@ public class UnfinishedActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_unfinished);
         db = EventDb.get(this);
         container = findViewById(R.id.unfinishedContainer);
         tvCount = findViewById(R.id.tvUnfinishedCount);
         tvEmpty = findViewById(R.id.tvUnfinishedEmpty);
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     @Override

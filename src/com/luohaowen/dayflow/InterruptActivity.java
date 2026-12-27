@@ -1,18 +1,15 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
-import android.view.Window;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.LocalDate;
 
-public class InterruptActivity extends Activity {
+public class InterruptActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
 
     private EventDb db;
@@ -33,7 +30,6 @@ public class InterruptActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_interrupt);
         db = EventDb.get(this);
         eventId = getIntent().getLongExtra(EXTRA_EVENT_ID, -1L);
@@ -58,14 +54,6 @@ public class InterruptActivity extends Activity {
         findViewById(R.id.btnEndInterrupt).setOnClickListener(v -> endTimer());
         findViewById(R.id.btnSwitchTask).setOnClickListener(v -> resolveAndEdit("switch"));
         findViewById(R.id.btnSpecialEvent).setOnClickListener(v -> resolveAndEdit("special"));
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private long elapsedMs(Event e, long now) {

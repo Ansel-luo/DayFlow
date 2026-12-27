@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -18,7 +17,7 @@ import android.widget.Toast;
 import java.time.LocalDate;
 import java.util.List;
 
-public class NightPlanActivity extends Activity {
+public class NightPlanActivity extends ThemedActivity {
     public static volatile boolean isVisible = false;
 
     private EventDb db;

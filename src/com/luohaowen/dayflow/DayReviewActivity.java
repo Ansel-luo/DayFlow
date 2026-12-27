@@ -12,7 +12,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /** 从统计日历查看当天记录，复用夜间复盘的同一组数据。 */
-public class DayReviewActivity extends Activity {
+public class DayReviewActivity extends ThemedActivity {
     static void open(Context context, LocalDate date) {
         context.startActivity(new Intent(context, DayReviewActivity.class)
                 .putExtra("date", date.toString()));
@@ -21,10 +21,6 @@ public class DayReviewActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(getColor(R.color.bg));
-        getWindow().setNavigationBarColor(getColor(R.color.bg));
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         setContentView(R.layout.activity_day_review);
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         String date = getIntent().getStringExtra("date");
