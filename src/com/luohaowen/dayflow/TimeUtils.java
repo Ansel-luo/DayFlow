@@ -38,7 +38,7 @@ final class TimeUtils {
 
     static String rangeText(Event event) {
         if (Event.KIND_POINT.equals(event.kind)) {
-            return "⏰ " + timeText(event.startAt);
+            return timeText(event.startAt);
         }
         if (Event.KIND_QUICK.equals(event.kind)) {
             return "随时任务 · " + timeText(event.startAt);
@@ -134,6 +134,19 @@ final class TimeUtils {
             total += Math.max(0L, now - event.timerStartedAt);
         }
         return total;
+    }
+
+    static int elapsedMinutes(long millis) {
+        return (int) Math.ceil(Math.max(0L, millis) / 60_000.0);
+    }
+
+    static int reviewLimit(Event event, long now) {
+        int planned = effectivePlannedStudyMinutes(event, now);
+        if (event.completed && event.timerAccumulatedMs > 0) {
+            int timed = elapsedMinutes(event.timerAccumulatedMs) - breakMinutes(event, now);
+            return Math.max(0, Math.min(planned, timed));
+        }
+        return planned;
     }
 
     static int minutesBetween(long startAt, long endAt) {

@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,13 +44,9 @@ public class StudyTimerActivity extends Activity {
         db = EventDb.get(this);
         eventId = getIntent().getLongExtra(EXTRA_EVENT_ID, -1L);
         event = db.getById(eventId);
-        if (event == null) {
+        if (event == null || !event.timerActive || event.completed) {
             finish();
             return;
-        }
-        if (!event.timerActive && !event.completed) {
-            db.startStudyTimer(eventId, System.currentTimeMillis());
-            event = db.getById(eventId);
         }
         ((TextView) findViewById(R.id.tvTimerTaskTitle)).setText(event.title);
         findViewById(R.id.btnTimerBack).setOnClickListener(v -> finish());
@@ -64,10 +61,10 @@ public class StudyTimerActivity extends Activity {
         ((TextView) findViewById(R.id.tvTimerHeading)).setText(
                 quick ? "随时任务" : (study ? "学习计时" : "任务计时"));
         ((TextView) findViewById(R.id.btnTimerEnd)).setText(
-                quick ? "结束并加入日程" : (study ? "提前结束并记录学习" : "提前结束并记录用时"));
+                quick ? "结束并加入日程" : (study ? "结束并填写学习时间" : "提前结束并记录用时"));
         ((TextView) findViewById(R.id.tvTimerHelp)).setText(quick
                 ? "现在只是计时，还没有加入日程安排；结束并记录后才会出现在今天的日程。按返回键只离开页面，计时继续，可从通知或首页的「正在计时」回来。"
-                : "计时页只负责计时和记录；延后、休息、手动结束请回到卡片中间的「认真学习」页面。");
+                : "返回后继续计时。可从通知或日程卡片重新打开，结束时填写认真学习时间。");
         refreshTimer();
     }
 
@@ -102,7 +99,7 @@ public class StudyTimerActivity extends Activity {
             return;
         }
         if (tvTaskTime != null) {
-            if (Event.KIND_QUICK.equals(event.kind)) {
+            if (Event.KIND_QUICK.equals(event.kind) || Event.KIND_POINT.equals(event.kind)) {
                 tvTaskTime.setText("开始 " + TimeUtils.timeText(event.startAt));
             } else {
                 tvTaskTime.setText(TimeUtils.rangeText(event));
@@ -127,6 +124,7 @@ public class StudyTimerActivity extends Activity {
             db.resumeStudyTimer(eventId, now);
         }
         refreshTimer();
+        showTimerNotification(this, event);
     }
 
     private void endTimer() {
@@ -137,45 +135,50 @@ public class StudyTimerActivity extends Activity {
         }
         final boolean study = Event.TYPE_STUDY.equals(event.taskType);
         final boolean quick = Event.KIND_QUICK.equals(event.kind);
-        long elapsedTotal = TimeUtils.timerElapsedMs(event, now);
-        int minutes = elapsedTotal > 0 ? (int) Math.ceil(elapsedTotal / 60_000.0) : 0;
         long elapsedSeconds = TimeUtils.timerElapsedMs(event, now) / 1000L;
         new AlertDialog.Builder(this)
-                .setTitle(quick ? "结束随时任务？" : (study ? "提前结束学习？" : "结束任务？"))
-                .setMessage(quick
-                        ? "本次已计时 " + TimeUtils.mmss(elapsedSeconds)
-                        + "，将记录为 " + minutes + " 分钟。\n结束后才会加入今天的日程安排。"
-                        : "本次已计时 " + TimeUtils.mmss(elapsedSeconds)
-                        + "，将记录为 " + minutes + " 分钟。\n"
-                        + "日程的结束时间会改成现在，原来的结束闹钟会取消。")
-                .setPositiveButton(quick ? "结束并加入日程" : "结束并记录",
-                        (dialog, which) -> finishEarly(now))
+                .setTitle(quick ? "结束随时任务？" : "结束计时？")
+                .setMessage("本次已计时 " + TimeUtils.mmss(elapsedSeconds)
+                        + (study ? "，请在下一步填写认真学习时间。" : "，结束后将记录实际用时。"))
+                .setPositiveButton(study ? "结束并复盘" : "结束并记录",
+                        (dialog, which) -> finishEarly(this, eventId))
                 .setNegativeButton("继续", (dialog, which) -> refreshTimer())
                 .show();
     }
 
-    private void finishEarly(long now) {
-        event = db.getById(eventId);
-        if (event == null) {
+    static void finishEarly(Activity activity, long eventId) {
+        EventDb db = EventDb.get(activity);
+        Event event = db.getById(eventId);
+        if (event == null || event.completed) {
+            activity.finish();
             return;
         }
-        if (Event.TYPE_STUDY.equals(event.taskType)) {
-            db.stopBreak(eventId, now);
-        }
-        boolean quick = Event.KIND_QUICK.equals(event.kind);
+        long now = System.currentTimeMillis();
+        db.stopBreak(eventId, now);
         int minutes = db.finishTimedEarly(eventId, now);
-        ReminderScheduler.cancelAll(this, eventId);
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        ReminderScheduler.cancelAll(activity, eventId);
+        NotificationManager manager = activity.getSystemService(NotificationManager.class);
         if (manager != null) {
             manager.cancel(ReminderReceiver.notificationId(eventId, 1));
             manager.cancel(ReminderReceiver.notificationId(eventId, 2));
             manager.cancel(ReminderReceiver.notificationId(eventId, 8));
         }
-        Toast.makeText(this, quick
-                ? "已结束并记录 " + TimeUtils.minutesText(minutes) + "，已加入今天的日程安排"
-                : "已提前结束，记录 " + TimeUtils.minutesText(minutes)
-                + "，日程结束时间已改为现在", Toast.LENGTH_LONG).show();
-        finish();
+        if (Event.TYPE_STUDY.equals(event.taskType)) {
+            activity.startActivity(new Intent(activity, ReviewActivity.class)
+                    .putExtra(ReviewActivity.EXTRA_EVENT_ID, eventId));
+        } else {
+            Toast.makeText(activity, "已记录 " + TimeUtils.minutesText(minutes), Toast.LENGTH_SHORT).show();
+        }
+        activity.finish();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getLongExtra(EXTRA_EVENT_ID, -1L) != eventId) {
+            setIntent(intent);
+            recreate();
+        }
     }
 
     @Override
@@ -183,7 +186,7 @@ public class StudyTimerActivity extends Activity {
         super.onResume();
         refreshTimer();
         if (!isFinishing()) {
-            updateQuickNotification();
+            showTimerNotification(this, event);
         }
         handler.removeCallbacks(ticker);
         handler.postDelayed(ticker, 1000L);
@@ -195,37 +198,31 @@ public class StudyTimerActivity extends Activity {
         super.onPause();
     }
 
-    private void updateQuickNotification() {
-        Event latest = db.getById(eventId);
+    static void showTimerNotification(Context context, Event latest) {
         if (latest == null || !latest.timerActive || latest.completed) {
-            cancelQuickNotification();
             return;
         }
-        boolean quick = Event.KIND_QUICK.equals(latest.kind);
-        boolean study = Event.TYPE_STUDY.equals(latest.taskType);
-        DayFlowApp.ensureChannels(this);
-        Intent open = new Intent(this, StudyTimerActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
+        long eventId = latest.id;
+        boolean range = Event.KIND_RANGE.equals(latest.kind) && Event.TYPE_STUDY.equals(latest.taskType);
+        DayFlowApp.ensureChannels(context);
+        Intent open = new Intent(context, range ? StudyControlActivity.class : StudyTimerActivity.class)
+                .setFlags(range ? Intent.FLAG_ACTIVITY_NEW_TASK
+                        : Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(EXTRA_EVENT_ID, eventId);
         PendingIntent pending = PendingIntent.getActivity(
-                this, (int) ((eventId * 20L + 18L) & 0x7FFFFFFFL), open,
+                context, (int) ((eventId * 20L + 18L) & 0x7FFFFFFFL), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(this, DayFlowApp.CHANNEL_TIMER)
+        Notification notification = new Notification.Builder(context, DayFlowApp.CHANNEL_TIMER)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle((quick ? "随时任务计时中 · "
-                        : (study ? "学习计时中 · " : "任务计时中 · ")) + latest.title)
-                .setContentText(quick
-                        ? "点击返回计时页；结束并记录后才加入日程"
-                        : (study ? "点击返回计时页；结束并记录实际学习时间"
-                        : "点击返回计时页；结束并记录实际用时"))
-                .setColor(getColor(R.color.primary))
+                .setContentTitle((latest.timerStartedAt > 0 ? "计时中 · " : "已暂停 · ") + latest.title)
+                .setContentText(range ? "点击管理学习、休息或结束" : "点击返回计时页")
+                .setColor(context.getColor(R.color.primary))
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(pending)
                 .build();
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) {
             manager.notify(ReminderReceiver.notificationId(eventId, 8), notification);
         }
@@ -240,7 +237,7 @@ public class StudyTimerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        Toast.makeText(this, "计时会在后台继续，提前结束请点「提前结束并记录」。",
+        Toast.makeText(this, "计时会在后台继续，可从通知返回。",
                 Toast.LENGTH_SHORT).show();
         finish();
     }

@@ -75,8 +75,12 @@ public final class ReminderScheduler {
 
         if (Event.KIND_POINT.equals(event.kind)) {
             // 定时闹钟：到点响铃（学习计时模式还会自动开始计时）。
-            if (!event.completed && event.startAt > now) {
-                scheduleAt(context, alarmManager, event.startAt, startPending(context, event.id));
+            if (!event.completed && !event.timerActive && event.startAt > now) {
+                if (event.remind || !event.timerMode) {
+                    scheduleAlarm(context, alarmManager, event, event.startAt, startPending(context, event.id));
+                } else {
+                    scheduleAt(context, alarmManager, event.startAt, startPending(context, event.id));
+                }
             }
             return;
         }
@@ -90,18 +94,22 @@ public final class ReminderScheduler {
         if (!quick) {
             if (rangeStudy && event.studyStartedAt <= 0 && event.startAt > now) {
                 // 学习任务的开始确认页是强制的；remind 只控制是否响铃，不能取消开始页。
-                scheduleAt(context, alarmManager, event.startAt, startPending(context, event.id));
+                scheduleAlarm(context, alarmManager, event, event.startAt, startPending(context, event.id));
             } else if (!rangeStudy && event.remind && event.startAt > now) {
                 long triggerAt = event.startAt - Math.max(0, event.leadMinutes) * 60_000L;
                 if (triggerAt <= now) {
                     triggerAt = now + 1_500L;
                 }
-                scheduleAt(context, alarmManager, triggerAt, startPending(context, event.id));
+                if (event.leadMinutes == 0) {
+                    scheduleAlarm(context, alarmManager, event, triggerAt, startPending(context, event.id));
+                } else {
+                    scheduleAt(context, alarmManager, triggerAt, startPending(context, event.id));
+                }
             }
         }
 
         if (event.endAt > now) {
-            scheduleAt(context, alarmManager, event.endAt, endPending(context, event.id));
+            scheduleAlarm(context, alarmManager, event, event.endAt, endPending(context, event.id));
         }
 
         boolean noFixedEnd = quick && event.endAt <= event.startAt;
@@ -117,14 +125,33 @@ public final class ReminderScheduler {
         }
     }
 
-    private static void scheduleAt(Context context, AlarmManager alarmManager, long triggerAt, PendingIntent pending) {
-        boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
-                || alarmManager.canScheduleExactAlarms();
-        if (canExact) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
-        } else {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
+    private static void scheduleAlarm(Context context, AlarmManager alarms, Event event,
+                                      long when, PendingIntent operation) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()) {
+                Intent show = new Intent(context, PagerHostActivity.class)
+                        .putExtra(PagerHostActivity.EXTRA_PAGE, PageNav.PAGE_MAIN)
+                        .putExtra(PagerHostActivity.EXTRA_DATE, event.date);
+                PendingIntent open = PendingIntent.getActivity(context, requestCode(event.id, 19), show, flags());
+                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(when, open), operation);
+                return;
+            }
+        } catch (SecurityException ignored) {
+            // 没有精确闹钟权限时仍保留普通提醒。
         }
+        scheduleAt(context, alarms, when, operation);
+    }
+
+    static void scheduleAt(Context context, AlarmManager alarmManager, long triggerAt, PendingIntent pending) {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
+                return;
+            }
+        } catch (SecurityException ignored) {
+            // 在检查后撤销了精确闹钟权限。
+        }
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending);
     }
 
     public static void cancelAll(Context context, long eventId) {
@@ -148,6 +175,9 @@ public final class ReminderScheduler {
         List<Event> events = db.getActiveOrUpcoming(now);
         for (Event event : events) {
             scheduleEvent(context, event);
+            if (event.timerActive) {
+                StudyTimerActivity.showTimerNotification(context, event);
+            }
         }
     }
 

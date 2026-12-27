@@ -1,13 +1,13 @@
 package com.luohaowen.dayflow;
 
 import android.content.Context;
-import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.HorizontalScrollView;
+import android.widget.SeekBar;
 
 /** 横向分页容器：页面内容随手指移动，松手吸附到相邻页。 */
 public class PagedScrollView extends HorizontalScrollView {
@@ -95,11 +95,8 @@ public class PagedScrollView extends HorizontalScrollView {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        // 从卡片上开始的触摸不能交给分页容器拦截。
-        if (!dragCandidate) {
-            return false;
-        }
-        return super.onInterceptTouchEvent(ev);
+        // HorizontalScrollView 默认只看横向距离，斜向滚动时也可能截走内部列表。
+        return dragging;
     }
 
     @Override
@@ -107,33 +104,31 @@ public class PagedScrollView extends HorizontalScrollView {
         ensureSlop();
         int action = ev.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            // 以卡片为起点的横滑留给卡片自己的标记/回收站手势。
-            dragCandidate = !isOverSwipeableCard(this, ev.getRawX(), ev.getRawY());
             dragging = false;
             downX = ev.getRawX();
             downY = ev.getRawY();
             downScrollX = getScrollX();
+            dragCandidate = !ownsHorizontalGesture(this, downX, downY);
         } else if (action == MotionEvent.ACTION_MOVE && dragCandidate) {
             float dx = ev.getRawX() - downX;
             float dy = ev.getRawY() - downY;
-            if (!dragging && Math.abs(dx) > touchSlop
-                    && Math.abs(dx) > Math.abs(dy) * 1.25f) {
-                dragging = true;
-                MotionEvent cancel = MotionEvent.obtain(ev);
-                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
-                cancel.recycle();
-                if (listener != null) {
-                    // Do not mark the target page until release.
+            if (!dragging && Math.max(Math.abs(dx), Math.abs(dy)) > touchSlop) {
+                if (Math.abs(dx) <= Math.abs(dy) * 1.25f) {
+                    dragCandidate = false; // 本次手势一直交给纵向列表
+                } else {
+                    dragging = true;
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
                 }
             }
             if (dragging) {
-                int targetX = downScrollX - Math.round(dx);
-                targetX = Math.max(0, Math.min(maxScroll(), targetX));
-                scrollTo(targetX, 0);
+                scrollTo(Math.max(0, Math.min(maxScroll(), downScrollX - Math.round(dx))), 0);
                 return true;
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            dragCandidate = false;
             if (dragging) {
                 dragging = false;
                 snapAfterDrag();
@@ -143,7 +138,13 @@ public class PagedScrollView extends HorizontalScrollView {
         return super.dispatchTouchEvent(ev);
     }
 
-    private boolean isOverSwipeableCard(View view, float rawX, float rawY) {
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        // 空白处也接收后续手势，不让父类再启动一次滚动。
+        return true;
+    }
+
+    private boolean ownsHorizontalGesture(View view, float rawX, float rawY) {
         if (view == null || view.getVisibility() != View.VISIBLE) {
             return false;
         }
@@ -151,13 +152,13 @@ public class PagedScrollView extends HorizontalScrollView {
         view.getLocationOnScreen(location);
         boolean inside = rawX >= location[0] && rawX <= location[0] + view.getWidth()
                 && rawY >= location[1] && rawY <= location[1] + view.getHeight();
-        if (view instanceof SwipeableCard) {
+        if (view instanceof SwipeableCard || view instanceof SeekBar) {
             return inside;
         }
         if (inside && view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = group.getChildCount() - 1; i >= 0; i--) {
-                if (isOverSwipeableCard(group.getChildAt(i), rawX, rawY)) {
+                if (ownsHorizontalGesture(group.getChildAt(i), rawX, rawY)) {
                     return true;
                 }
             }

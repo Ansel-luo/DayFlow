@@ -1,7 +1,6 @@
 package com.luohaowen.dayflow;
 
 import android.app.Activity;
-import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -66,6 +65,15 @@ public class StartGateActivity extends Activity {
         btnCheck.setOnClickListener(v -> checkAnswer());
         btnConfirm.setOnClickListener(v -> confirmStart());
         newQuestion();
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.getLongExtra(EXTRA_EVENT_ID, -1L) != eventId) {
+            setIntent(intent);
+            recreate();
+        }
     }
 
     private void configureWindow() {
@@ -173,18 +181,16 @@ public class StartGateActivity extends Activity {
         isVisible = false;
         long now = System.currentTimeMillis();
         Event started = db.confirmStudyStart(eventId, now);
+        getSystemService(android.app.NotificationManager.class)
+                .cancel(ReminderReceiver.notificationId(eventId, 1));
         StartGateService.stop(this);
         if (started != null) {
             // 学习真正从确认开始；日程的显示开始时间同步到此刻。
             ReminderScheduler.prepareCheckTimes(started);
             db.update(started);
             ReminderScheduler.scheduleEvent(this, started);
-            Intent timer = new Intent(this, StudyTimerActivity.class)
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(StudyTimerActivity.EXTRA_EVENT_ID, eventId);
-            startActivity(timer);
+            StudyTimerActivity.showTimerNotification(this, started);
+            Toast.makeText(this, "学习已开始，正在后台计时", Toast.LENGTH_SHORT).show();
         }
         finish();
     }

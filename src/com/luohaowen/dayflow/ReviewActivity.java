@@ -105,6 +105,8 @@ public class ReviewActivity extends Activity {
 
     private void bindViews() {
         etMinutes = findViewById(R.id.etMinutes);
+        // 同一个 Activity 连续处理多个复盘时，不能恢复上一项的输入。
+        etMinutes.setSaveEnabled(!requiresReview());
         tvRatioPreview = findViewById(R.id.tvRatioPreview);
         tvReviewTitle = findViewById(R.id.tvReviewTitle);
         tvReviewHint = findViewById(R.id.tvReviewHint);
@@ -117,11 +119,15 @@ public class ReviewActivity extends Activity {
         btnEditEvent = findViewById(R.id.btnEditEvent);
     }
 
+    private boolean requiresReview() {
+        return force || (study && event.completed && !event.reviewed);
+    }
+
     private void bindEventTexts() {
         tvReviewTitle.setText(force ? "结束复盘 · 填完才停闹钟"
                 : (study ? "认真学习复盘" : "实际用时"));
-        btnBack.setVisibility(force ? View.GONE : View.VISIBLE);
-        btnEditEvent.setVisibility(force ? View.GONE : View.VISIBLE);
+        btnBack.setVisibility(requiresReview() ? View.GONE : View.VISIBLE);
+        btnEditEvent.setVisibility(requiresReview() ? View.GONE : View.VISIBLE);
 
         ((TextView) findViewById(R.id.tvTaskTitle)).setText(event.title);
         tvTaskTime.setText(TimeUtils.rangeText(event));
@@ -156,7 +162,13 @@ public class ReviewActivity extends Activity {
                 etMinutes.setEnabled(true);
                 etMinutes.setTextColor(getColor(R.color.ink));
                 minuteAdjustRow.setVisibility(View.VISIBLE);
-                if (event.reviewed) {
+                if (requiresReview()) {
+                    etMinutes.setText("");
+                    etMinutes.setHint("请填写分钟数");
+                    if (!force) {
+                        tvReviewHint.setText("计时已结束，请填写实际认真学习的时间后保存。");
+                    }
+                } else if (event.reviewed) {
                     etMinutes.setText(String.valueOf(event.actualStudyMinutes));
                 } else {
                     int prefixed = event.actualStudyMinutes;
@@ -187,13 +199,13 @@ public class ReviewActivity extends Activity {
 
     private void bindActions() {
         btnBack.setOnClickListener(v -> {
-            if (!force) {
+            if (!requiresReview()) {
                 finish();
             }
         });
         btnSaveReview.setOnClickListener(v -> saveReview());
         btnEditEvent.setOnClickListener(v -> {
-            if (force) {
+            if (requiresReview()) {
                 return;
             }
             Intent intent = new Intent(this, EditActivity.class);
@@ -247,7 +259,7 @@ public class ReviewActivity extends Activity {
         }
         long now = System.currentTimeMillis();
         int breakMin = TimeUtils.breakMinutes(event, now);
-        int effective = TimeUtils.effectivePlannedStudyMinutes(event, now);
+        int effective = TimeUtils.reviewLimit(event, now);
         String activeText = "";
         if (event.breakStartedAt > 0) {
             long elapsed = Math.max(0L, Math.min(now, event.endAt) - event.breakStartedAt) / 1000L;
@@ -288,7 +300,7 @@ public class ReviewActivity extends Activity {
         }
         int minutes = currentMinutes();
         if (study) {
-            int effective = TimeUtils.effectivePlannedStudyMinutes(event, System.currentTimeMillis());
+            int effective = TimeUtils.reviewLimit(event, System.currentTimeMillis());
             tvRatioPreview.setText("认真学习 " + minutes + " 分钟 · 占比 "
                     + TimeUtils.ratioText(minutes, effective)
                     + "（上限 " + TimeUtils.minutesText(effective) + "）");
@@ -333,7 +345,7 @@ public class ReviewActivity extends Activity {
         }
         event = latest;
         if (study) {
-            int effective = TimeUtils.effectivePlannedStudyMinutes(event, now);
+            int effective = TimeUtils.reviewLimit(event, now);
             if (minutes > effective) {
                 etMinutes.setError("认真学习上限是 " + effective + " 分钟");
                 Toast.makeText(this, "已扣除休息时间，认真学习上限是 "
@@ -368,6 +380,14 @@ public class ReviewActivity extends Activity {
             }
         }
         Toast.makeText(this, study ? "认真学习时间已保存" : "实际用时已保存", Toast.LENGTH_SHORT).show();
+        if (requiresReview()) {
+            long pending = db.pendingTimerReview();
+            if (pending > 0) {
+                setIntent(new Intent(this, ReviewActivity.class).putExtra(EXTRA_EVENT_ID, pending));
+                recreate();
+                return;
+            }
+        }
         finish();
     }
 
@@ -438,8 +458,8 @@ public class ReviewActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (force && !finishingBySave) {
-            Toast.makeText(this, "先填写认真学习时间，填写完成后闹钟才会停止。", Toast.LENGTH_SHORT).show();
+        if (requiresReview() && !finishingBySave) {
+            Toast.makeText(this, "请先填写并保存认真学习时间", Toast.LENGTH_SHORT).show();
             return;
         }
         super.onBackPressed();
@@ -462,8 +482,9 @@ public class ReviewActivity extends Activity {
         if (newId != -1L && newId != eventId) {
             setIntent(intent);
             recreate();
-        } else {
-            force = force || intent.getBooleanExtra(EXTRA_FORCE, false);
+        } else if (!force && intent.getBooleanExtra(EXTRA_FORCE, false)) {
+            setIntent(intent);
+            recreate();
         }
     }
 }

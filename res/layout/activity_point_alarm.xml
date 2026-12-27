@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <TextView
+        android:id="@+id/tvAlarmKind"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="定时闹钟"
+        android:textColor="@color/ink_soft"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/tvAlarmTime"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="@color/primary_dark"
+        android:textSize="56sp" />
+
+    <TextView
+        android:id="@+id/tvAlarmTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="4"
+        android:textColor="@color/ink"
+        android:textSize="24sp" />
+
+    <Button
+        android:id="@+id/btnDismissAlarm"
+        android:stateListAnimator="@animator/action_press"
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:layout_marginTop="32dp"
+        android:background="@drawable/bg_button_primary"
+        android:text="知道了"
+        android:textColor="@color/white"
+        android:textSize="16sp" />
+</LinearLayout>

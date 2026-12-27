@@ -23,6 +23,7 @@ public class DayFlowApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        registerActivityLifecycleCallbacks(new WallpaperSettings());
         ensureChannels(this);
     }
 
@@ -108,9 +109,9 @@ public class DayFlowApp extends Application {
         if (manager.getNotificationChannel(CHANNEL_TIMER) == null) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_TIMER,
-                    "随时任务计时中",
+                    "计时和日程状态",
                     NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("随时任务正在计时时的常驻通知，方便回到计时页");
+            channel.setDescription("显示计时和可选的后台日程状态");
             channel.setSound(null, null);
             channel.enableVibration(false);
             channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);

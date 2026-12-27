@@ -13,6 +13,7 @@ public class BootReceiver extends BroadcastReceiver {
         String action = intent.getAction();
         if (Intent.ACTION_BOOT_COMPLETED.equals(action)
                 || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                || android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED.equals(action)
                 || Intent.ACTION_TIME_CHANGED.equals(action)
                 || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
             ReminderScheduler.rescheduleAll(context);
@@ -20,6 +21,7 @@ public class BootReceiver extends BroadcastReceiver {
             GoalScheduler.cancelAllGoals(context);
             DndScheduler.sync(context);
             NightPlanScheduler.sync(context);
+            ScheduleService.sync(context);
         }
     }
 }

@@ -209,6 +209,9 @@ public class TrashActivity extends Activity {
         Event restored = db.getById(event.id);
         if (restored != null) {
             ReminderScheduler.scheduleEvent(this, restored);
+            if (restored.timerActive) {
+                StudyTimerActivity.showTimerNotification(this, restored);
+            }
         }
         Toast.makeText(this, "已恢复到原日期", Toast.LENGTH_SHORT).show();
         load();

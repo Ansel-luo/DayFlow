@@ -2,8 +2,6 @@ package com.luohaowen.dayflow;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.NotificationManager;
-import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -137,27 +135,10 @@ public class StudyControlActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("手动结束这个学习任务？")
                 .setMessage("本次已计时 " + TimeUtils.mmss(elapsed)
-                        + "。结束后会记录实际学习时间，并更新日程的结束时间。")
-                .setPositiveButton("结束并记录", (dialog, which) -> manualEnd(now))
+                        + "。结束后请填写认真学习时间。")
+                .setPositiveButton("结束并复盘", (dialog, which) -> StudyTimerActivity.finishEarly(this, eventId))
                 .setNegativeButton("继续", null)
                 .show();
-    }
-
-    private void manualEnd(long now) {
-        if (event == null) {
-            return;
-        }
-        db.stopBreak(eventId, now);
-        db.finishTimedEarly(eventId, now);
-        ReminderScheduler.cancelAll(this, eventId);
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.cancel(ReminderReceiver.notificationId(eventId, 1));
-            manager.cancel(ReminderReceiver.notificationId(eventId, 2));
-            manager.cancel(ReminderReceiver.notificationId(eventId, 8));
-        }
-        Toast.makeText(this, "已手动结束并记录实际学习时间", Toast.LENGTH_SHORT).show();
-        finish();
     }
 
     @Override
