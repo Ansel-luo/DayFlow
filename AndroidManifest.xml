@@ -61,6 +61,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".DayReviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".StatsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
@@ -99,6 +104,7 @@
 
         <activity
             android:name=".NightPlanActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="portrait" />

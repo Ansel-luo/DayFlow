@@ -276,7 +276,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="每晚强制安排第二天计划"
+                            android:text="每晚复盘并安排明天"
                             android:textColor="@color/ink"
                             android:textSize="15sp" />
 
@@ -334,7 +334,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="默认每天晚上 22:00。到时间会弹出安排明天计划的页面；如果有被打断的任务，需先选择是换任务了还是特殊事件打断。完成明天的计划前闹钟持续响铃，且会不断拉回本页。"
+                    android:text="默认每天 22:00 提醒。先处理打断、确认今天的复盘，再为明天安排至少一件事。完成前闹钟持续响铃并返回提醒页。"
                     android:textColor="@color/ink_mute"
                     android:textSize="12sp" />
             </LinearLayout>

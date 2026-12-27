@@ -19,6 +19,18 @@ public class Event {
     public boolean completed;
     public boolean reminded;
 
+    // 首次保存时写入，此后只改变执行时间。旧版已执行任务无法还原原计划。
+    public String planKind = "";
+    public String planDate = "";
+    public String planTitle = "";
+    public long planStartAt;
+    public long planEndAt;
+    public boolean wasBad;
+    public long movedTo;
+    public long movedAt;
+    public String nextDate;
+    public long nextStartAt;
+
     // v2 fields
     public String kind = KIND_RANGE;
     public String taskType = TYPE_STUDY;

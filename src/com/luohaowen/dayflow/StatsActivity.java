@@ -40,9 +40,6 @@ public class StatsActivity extends PageActivity {
     private View periodRow;
     private TextView tvPeriodLabel;
     private View summaryCard;
-    private TextView tvSumPlan;
-    private TextView tvSumActual;
-    private TextView tvSumRatio;
     private TextView tvStatsHint;
     private LinearLayout calendarContainer;
     private LinearLayout statsContainer;
@@ -84,9 +81,6 @@ public class StatsActivity extends PageActivity {
         periodRow = findViewById(R.id.periodRow);
         tvPeriodLabel = findViewById(R.id.tvPeriodLabel);
         summaryCard = findViewById(R.id.summaryCard);
-        tvSumPlan = findViewById(R.id.tvSumPlan);
-        tvSumActual = findViewById(R.id.tvSumActual);
-        tvSumRatio = findViewById(R.id.tvSumRatio);
         tvStatsHint = findViewById(R.id.tvStatsHint);
         calendarContainer = findViewById(R.id.calendarContainer);
         statsContainer = findViewById(R.id.statsContainer);
@@ -137,12 +131,6 @@ public class StatsActivity extends PageActivity {
         render();
     }
 
-    private boolean countedStudy(Event event) {
-        return Event.KIND_RANGE.equals(event.kind)
-                && Event.TYPE_STUDY.equals(event.taskType)
-                && event.completed && !event.bad;
-    }
-
     private void render() {
         calendarContainer.removeAllViews();
         statsContainer.removeAllViews();
@@ -176,55 +164,9 @@ public class StatsActivity extends PageActivity {
             tvPeriodLabel.setText(anchor.getYear() + "年");
         }
 
-        long now = System.currentTimeMillis();
-        List<Event> events = db.getByDateRange(start.toString(), end.toString());
-        Map<String, int[]> daily = new HashMap<>();
-        Map<Integer, int[]> monthly = new HashMap<>();
-        int totalPlan = 0;
-        int totalActual = 0;
-        for (Event event : events) {
-            if (!countedStudy(event)) {
-                continue;
-            }
-            int plan = TimeUtils.effectivePlannedStudyMinutes(event, now);
-            int actual = event.actualStudyMinutes;
-            totalPlan += plan;
-            totalActual += actual;
-            int[] stat = daily.get(event.date);
-            if (stat == null) {
-                stat = new int[]{0, 0};
-                daily.put(event.date, stat);
-            }
-            stat[0] += plan;
-            stat[1] += actual;
-            int month = 1;
-            try {
-                month = LocalDate.parse(event.date).getMonthValue();
-            } catch (Exception ignored) {
-            }
-            int[] mstat = monthly.get(month);
-            if (mstat == null) {
-                mstat = new int[]{0, 0};
-                monthly.put(month, mstat);
-            }
-            mstat[0] += plan;
-            mstat[1] += actual;
-        }
-        tvSumPlan.setText(TimeUtils.minutesText(totalPlan));
-        tvSumActual.setText(TimeUtils.minutesText(totalActual));
-        tvSumRatio.setText(TimeUtils.ratioText(totalActual, totalPlan));
-        LocalDate today = LocalDate.now();
-        LayoutInflater inflater = LayoutInflater.from(this);
-        if (mode == MODE_WEEK) {
-            tvStatsHint.setText("周历 · 仅统计已完成的学习任务（计=计划 实=实际 底部=占比）");
-            CalendarUi.addWeekRow(calendarContainer, this, inflater, start, daily, today);
-        } else if (mode == MODE_MONTH) {
-            tvStatsHint.setText("月历 · 仅统计已完成的学习任务（计=计划 实=实际 底部=占比）");
-            CalendarUi.addMonthGrid(calendarContainer, this, inflater, start, end, daily, today);
-        } else {
-            tvStatsHint.setText("年历 · 仅统计已完成的学习任务（计=计划 实=实际 底部=占比）");
-            CalendarUi.addYearGrid(calendarContainer, this, inflater, anchor.getYear(), monthly, today);
-        }
+        CalendarUi.renderPeriod(calendarContainer, findViewById(R.id.summaryCard), tvStatsHint,
+                db.getRecords(start.toString(), end.toString()), start, end,
+                mode == MODE_WEEK, mode == MODE_YEAR, -1L);
     }
 
     private String rangeLabel(LocalDate start, LocalDate end) {
@@ -246,21 +188,13 @@ public class StatsActivity extends PageActivity {
             tvStatsHint.setText("还没有常用事件。\n在新建日程页的标题右边点「常用」，可以把当前标题、类型和时长存成常用事件。");
             return;
         }
-        tvStatsHint.setText("点击常用事件进入它的日历统计；右侧按钮可删除。仅统计已完成的学习任务。");
+        tvStatsHint.setText("累计统计 · 点击常用任务查看详情");
         long now = System.currentTimeMillis();
-        List<Event> all = db.getByDateRange("0000-01-01", "9999-12-31");
-        Map<Long, int[]> stats = new HashMap<>();
-        for (Event event : all) {
-            if (event.templateId <= 0 || !countedStudy(event)) {
-                continue;
+        Map<Long, StudyStats> stats = new HashMap<>();
+        for (Event event : db.getRecords("0000-01-01", "9999-12-31")) {
+            if (event.templateId > 0) {
+                stats.computeIfAbsent(event.templateId, id -> new StudyStats()).add(event, now);
             }
-            int[] stat = stats.get(event.templateId);
-            if (stat == null) {
-                stat = new int[]{0, 0};
-                stats.put(event.templateId, stat);
-            }
-            stat[0] += TimeUtils.effectivePlannedStudyMinutes(event, now);
-            stat[1] += event.actualStudyMinutes;
         }
         for (final CommonTemplate template : templates) {
             View.OnClickListener open = v -> {
@@ -272,13 +206,9 @@ public class StatsActivity extends PageActivity {
             };
             View.OnClickListener delete = v -> confirmDeleteTemplate(template);
             if (Event.TYPE_STUDY.equals(template.taskType)) {
-                int[] stat = stats.get(template.id);
-                int plan = stat == null ? 0 : stat[0];
-                int actual = stat == null ? 0 : stat[1];
-                addRow(template.title,
-                        "计划学习 " + TimeUtils.minutesText(plan)
-                                + " · 实际学习 " + TimeUtils.minutesText(actual) + " · 累计",
-                        TimeUtils.ratioText(actual, plan), false, open, delete);
+                StudyStats stat = stats.getOrDefault(template.id, new StudyStats());
+                addRow(template.title, "计划完成率 " + stat.completion() + "\n认真学习占比 "
+                        + stat.concentration(), TimeUtils.compactMinutes(stat.focused), false, open, delete);
             } else {
                 String duration = template.planMinutes > 0
                         ? " · 默认 " + TimeUtils.minutesText(template.planMinutes) : "";

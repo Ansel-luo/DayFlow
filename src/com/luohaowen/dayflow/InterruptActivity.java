@@ -110,8 +110,6 @@ public class InterruptActivity extends Activity {
     }
 
     private void resolveAndEdit(String kind) {
-        long now = System.currentTimeMillis();
-        db.resolveInterrupt(eventId, kind, now);
         Intent intent = new Intent(this, EditActivity.class);
         intent.putExtra(EditActivity.EXTRA_DATE, LocalDate.now().toString());
         intent.putExtra(EditActivity.EXTRA_DEFAULT_KIND, Event.KIND_RANGE);
@@ -122,8 +120,17 @@ public class InterruptActivity extends Activity {
             intent.putExtra(EditActivity.EXTRA_PREFILL_TITLE, "换任务");
             intent.putExtra(EditActivity.EXTRA_DEFAULT_TASK_TYPE, Event.TYPE_STUDY);
         }
-        startActivity(intent);
-        finish();
+        startActivityForResult(intent, "special".equals(kind) ? 1 : 2);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if ((requestCode == 1 || requestCode == 2) && resultCode == RESULT_OK) {
+            db.resolveInterrupt(eventId, requestCode == 1 ? "special" : "switch",
+                    System.currentTimeMillis());
+            finish();
+        }
     }
 
     @Override

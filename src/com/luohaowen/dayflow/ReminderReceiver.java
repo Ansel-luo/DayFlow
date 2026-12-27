@@ -318,13 +318,12 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setContentText(study
                         ? "认真学习 " + TimeUtils.minutesText(event.actualStudyMinutes)
                         + " / 上限 " + TimeUtils.minutesText(
-                        TimeUtils.effectivePlannedStudyMinutes(event, System.currentTimeMillis()))
+                        TimeUtils.reviewLimit(event, System.currentTimeMillis()))
                         : "到点自动完成，点击填写实际做了多久")
                 .setStyle(new Notification.BigTextStyle().bigText(
                         event.title + "\n" + TimeUtils.rangeText(event)
                                 + (study ? "\n认真学习占比 "
-                                + TimeUtils.ratioText(event.actualStudyMinutes,
-                                TimeUtils.effectivePlannedStudyMinutes(event, System.currentTimeMillis()))
+                                + StudyStats.focusRatio(event, event.actualStudyMinutes, now)
                                 : "\n其他任务不计入学习统计；点击填写实际用时。")))
                 .setColor(context.getColor(R.color.primary))
                 .setCategory(Notification.CATEGORY_ALARM)

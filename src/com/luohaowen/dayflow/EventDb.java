@@ -13,7 +13,7 @@ import java.util.Set;
 
 public class EventDb extends SQLiteOpenHelper {
     private static final String DB_NAME = "dayflow.db";
-    private static final int DB_VERSION = 9;
+    private static final int DB_VERSION = 10;
     private static final String TABLE = "events";
     private static final String TABLE_TEMPLATES = "templates";
     private static final String TABLE_GOALS = "goals";
@@ -86,6 +86,20 @@ public class EventDb extends SQLiteOpenHelper {
                 + ")");
         db.execSQL("CREATE INDEX idx_events_date ON " + TABLE + " (date)");
         createExtraTables(db);
+        createPlanRecords(db);
+    }
+
+    private void createPlanRecords(SQLiteDatabase db) {
+        addColumn(db, "plan_kind", "TEXT NOT NULL DEFAULT ''");
+        addColumn(db, "plan_title", "TEXT NOT NULL DEFAULT ''");
+        addColumn(db, "plan_date", "TEXT NOT NULL DEFAULT ''");
+        addColumn(db, "plan_start_at", "INTEGER NOT NULL DEFAULT 0");
+        addColumn(db, "plan_end_at", "INTEGER NOT NULL DEFAULT 0");
+        addColumn(db, "was_bad", "INTEGER NOT NULL DEFAULT 0");
+        addColumn(db, "moved_to", "INTEGER NOT NULL DEFAULT 0");
+        addColumn(db, "moved_at", "INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("CREATE TABLE daily_reviews (date TEXT PRIMARY KEY, reflection TEXT NOT NULL,"
+                + " adjustment TEXT NOT NULL, confirmed_at INTEGER NOT NULL)");
     }
 
     private void createExtraTables(SQLiteDatabase db) {
@@ -171,6 +185,15 @@ public class EventDb extends SQLiteOpenHelper {
         if (oldVersion < 9) {
             addColumnIfMissing(db, TABLE, "study_started_at", "INTEGER NOT NULL DEFAULT 0");
         }
+        if (oldVersion < 10) {
+            createPlanRecords(db);
+            // 旧版执行时曾覆写起止时间。仅将升级时尚未执行的安排作为计划基线。
+            db.execSQL("UPDATE events SET was_bad = bad");
+            db.execSQL("UPDATE events SET plan_kind = kind, plan_title = title, plan_date = date,"
+                    + " plan_start_at = start_at, plan_end_at = end_at"
+                    + " WHERE completed = 0 AND study_started_at = 0 AND timer_active = 0"
+                    + " AND timer_accumulated_ms = 0 AND kind != 'quick'");
+        }
     }
 
     private void addColumnIfMissing(SQLiteDatabase db, String table, String column, String definition) {
@@ -255,12 +278,74 @@ public class EventDb extends SQLiteOpenHelper {
         return values;
     }
 
-    public long insert(Event event) {
+    private long insertPlan(SQLiteDatabase db, Event event) {
         ContentValues values = valuesOf(event);
         values.put("reminded", 0);
-        long id = getWritableDatabase().insertOrThrow(TABLE, null, values);
+        values.put("plan_kind", event.kind);
+        values.put("plan_title", event.title);
+        values.put("plan_date", event.date);
+        values.put("plan_start_at", event.startAt);
+        values.put("plan_end_at", event.endAt);
+        return db.insertOrThrow(TABLE, null, values);
+    }
+
+    public long insert(Event event) {
+        return savePlan(event, 0, System.currentTimeMillis());
+    }
+
+    /** 先插入新计划，再链接旧记录。两步在同一事务内完成，取消编辑不会改动原任务。 */
+    boolean reschedule(Event event, long now) {
+        return savePlan(event, event.id, now) > 0;
+    }
+
+    private long savePlan(Event event, long previousId, long now) {
+        SQLiteDatabase db = getWritableDatabase();
+        long id;
+        db.beginTransaction();
+        try {
+            // 被标记失败的待办或未计划任务会回到来源列表。从那里再次安排也要串起历史。
+            if (previousId == 0 && event.sourceId > 0 && !event.sourceType.isEmpty()) {
+                try (Cursor c = db.query(TABLE, new String[]{"id"},
+                        "source_type = ? AND source_id = ? AND bad = 1 AND deleted_at = 0"
+                                + " AND moved_to = 0 AND timer_active = 0"
+                                + " AND (interrupted = 0 OR interrupt_resolved = 1)"
+                                + " AND NOT (completed = 1 AND reviewed = 0 AND"
+                                + " (reminded = 1 OR timer_accumulated_ms > 0))",
+                        new String[]{event.sourceType, String.valueOf(event.sourceId)},
+                        null, null, "id DESC", "1")) {
+                    if (c.moveToFirst()) previousId = c.getLong(0);
+                }
+            }
+            id = insertPlan(db, event);
+            if (previousId > 0) {
+                ContentValues link = new ContentValues();
+                link.put("moved_to", id);
+                link.put("moved_at", now);
+                if (db.update(TABLE, link, "id = ? AND moved_to = 0 AND deleted_at = 0"
+                        + " AND timer_active = 0", new String[]{String.valueOf(previousId)}) != 1) {
+                    return -1L;
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (previousId > 0) {
+            ReminderScheduler.cancelAll(app, previousId);
+            android.app.NotificationManager notifications = app.getSystemService(android.app.NotificationManager.class);
+            // 旧日程的开始、复盘、结束、两次抽查以及计时通知都不再可操作。
+            for (int slot : new int[]{1, 2, 5, 6, 7, 8}) {
+                notifications.cancel(ReminderReceiver.notificationId(previousId, slot));
+            }
+        }
         event.id = id;
         event.reminded = false;
+        event.wasBad = false;
+        event.planKind = event.kind;
+        event.planTitle = event.title;
+        event.planDate = event.date;
+        event.planStartAt = event.startAt;
+        event.planEndAt = event.endAt;
         scheduleChanged();
         return id;
     }
@@ -268,21 +353,21 @@ public class EventDb extends SQLiteOpenHelper {
     public void update(Event event) {
         ContentValues values = valuesOf(event);
         values.put("reminded", 0);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(event.id)});
         event.reminded = false;
         scheduleChanged();
     }
 
     public void delete(long id) {
-        getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().delete(TABLE, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
         scheduleChanged();
     }
 
     public void softDelete(long id, long now) {
         ContentValues values = new ContentValues();
         values.put("deleted_at", now);
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
     }
@@ -310,7 +395,7 @@ public class EventDb extends SQLiteOpenHelper {
     public void setCompleted(long id, boolean completed) {
         ContentValues values = new ContentValues();
         values.put("completed", completed ? 1 : 0);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
         scheduleChanged();
     }
 
@@ -319,7 +404,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("completed", 1);
         // 设备关机或漏发结束广播时，也要停止计时，不能让已到期的学习仍显示在通知栏。
-        String expired = "completed = 0 AND kind = 'range' AND end_at <= ? AND deleted_at = 0";
+        String expired = "completed = 0 AND kind = 'range' AND end_at <= ? AND deleted_at = 0 AND moved_to = 0";
         String[] args = {String.valueOf(now)};
         List<Long> timers = new ArrayList<>();
         try (Cursor cursor = db.query(TABLE, new String[]{"id"}, expired + " AND timer_active = 1",
@@ -341,7 +426,7 @@ public class EventDb extends SQLiteOpenHelper {
     long pendingTimerReview() {
         try (Cursor cursor = getReadableDatabase().query(TABLE, new String[]{"id"},
                 "kind = 'range' AND task_type = 'study' AND completed = 1 AND reviewed = 0 "
-                        + "AND deleted_at = 0 AND (reminded = 1 OR timer_accumulated_ms > 0)",
+                        + "AND deleted_at = 0 AND moved_to = 0 AND (reminded = 1 OR timer_accumulated_ms > 0)",
                 null, null, null, "end_at DESC", "1")) {
             return cursor.moveToFirst() ? cursor.getLong(0) : -1L;
         }
@@ -351,10 +436,11 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("actual_study_minutes", Math.max(0, minutes));
         values.put("reviewed", 1);
+        if (minutes == 0) values.put("was_bad", 1);
         if (clearBad) {
             values.put("bad", 0);
         }
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void updateDoingMinutes(long id, int minutes) {
@@ -363,25 +449,26 @@ public class EventDb extends SQLiteOpenHelper {
         if (minutes > 0) {
             values.put("bad", 0);
         }
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void markBad(long id) {
         ContentValues values = new ContentValues();
         values.put("bad", 1);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        values.put("was_bad", 1);
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void clearBad(long id) {
         ContentValues values = new ContentValues();
         values.put("bad", 0);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void startBreak(long id, long now) {
         ContentValues values = new ContentValues();
         values.put("break_started_at", now);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void stopBreak(long id, long now) {
@@ -394,7 +481,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("break_seconds", event.breakSeconds + elapsed);
         values.put("break_started_at", 0);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public void stopAllBreaks(long now) {
@@ -408,8 +495,8 @@ public class EventDb extends SQLiteOpenHelper {
     private void stopBreaks(long now, boolean onlyExpired) {
         List<Long> ids = new ArrayList<>();
         String selection = onlyExpired
-                ? "break_started_at > 0 AND end_at <= ? AND deleted_at = 0"
-                : "break_started_at > 0 AND deleted_at = 0";
+                ? "break_started_at > 0 AND end_at <= ? AND deleted_at = 0 AND moved_to = 0"
+                : "break_started_at > 0 AND deleted_at = 0 AND moved_to = 0";
         String[] args = onlyExpired ? new String[]{String.valueOf(now)} : null;
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, new String[]{"id"}, selection, args, null, null, null)) {
@@ -426,7 +513,7 @@ public class EventDb extends SQLiteOpenHelper {
         List<Event> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, null,
-                "deleted_at = 0 AND kind IN ('range','point') AND timer_active = 0 AND (bad = 1 OR (completed = 0 AND end_at <= ?))",
+                "deleted_at = 0 AND moved_to = 0 AND kind IN ('range','point') AND timer_active = 0 AND (bad = 1 OR (completed = 0 AND end_at <= ?))",
                 new String[]{String.valueOf(now)},
                 null, null, "start_at DESC, id DESC")) {
             while (cursor.moveToNext()) {
@@ -440,7 +527,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("bad", 0);
         values.put("completed", 1);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
         scheduleChanged();
     }
 
@@ -587,7 +674,7 @@ public class EventDb extends SQLiteOpenHelper {
     public void setStartRemind(long id, boolean enabled) {
         ContentValues values = new ContentValues();
         values.put("remind", enabled ? 1 : 0);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     /**
@@ -599,13 +686,9 @@ public class EventDb extends SQLiteOpenHelper {
         if (event == null || event.completed || event.endAt <= now || event.studyStartedAt > 0) {
             return null;
         }
-        long newEnd = event.endAt;
-        int planned = Math.max(1, (int) ((newEnd - now) / 60_000L));
         ContentValues values = new ContentValues();
         values.put("date", TimeUtils.localDate(now).toString());
         values.put("start_at", now);
-        values.put("end_at", newEnd);
-        values.put("planned_study_minutes", planned);
         values.put("study_started_at", now);
         values.put("completed", 0);
         values.put("bad", 0);
@@ -615,7 +698,7 @@ public class EventDb extends SQLiteOpenHelper {
         values.put("timer_active", 1);
         values.put("timer_started_at", now);
         values.put("timer_accumulated_ms", 0);
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
         return getById(id);
@@ -630,11 +713,11 @@ public class EventDb extends SQLiteOpenHelper {
         long baseEnd = Math.max(event.endAt, System.currentTimeMillis());
         ContentValues values = new ContentValues();
         values.put("end_at", baseEnd + safeExtra);
-        int extraMinutes = Math.max(1, (int) Math.round(safeExtra / 60_000.0));
-        if (Event.TYPE_STUDY.equals(event.taskType)) {
-            values.put("planned_study_minutes", event.plannedStudyMinutes + extraMinutes);
+        if (event.planKind.isEmpty() && Event.TYPE_STUDY.equals(event.taskType)) {
+            // 兼容升级时正在计时、没有计划快照的范围任务。
+            values.put("planned_study_minutes", event.plannedStudyMinutes + TimeUtils.elapsedMinutes(safeExtra));
         }
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
         return getById(id);
@@ -672,7 +755,7 @@ public class EventDb extends SQLiteOpenHelper {
         } else {
             values.put("actual_doing_minutes", Math.max(0, minutes));
         }
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
         return Math.max(0, minutes);
@@ -702,7 +785,7 @@ public class EventDb extends SQLiteOpenHelper {
         } else {
             values.put("actual_doing_minutes", Math.max(0, minutes));
         }
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
         return getById(id);
@@ -715,7 +798,7 @@ public class EventDb extends SQLiteOpenHelper {
         values.put("interrupt_accumulated_ms", 0);
         values.put("interrupt_resolved", 0);
         values.put("interrupt_kind", "");
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
     }
 
@@ -729,7 +812,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("interrupt_started_at", 0);
         values.put("interrupt_accumulated_ms", accumulated);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(id)});
     }
 
@@ -740,7 +823,7 @@ public class EventDb extends SQLiteOpenHelper {
         }
         ContentValues values = new ContentValues();
         values.put("interrupt_started_at", now);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(id)});
     }
 
@@ -753,7 +836,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("interrupt_resolved", 1);
         values.put("interrupt_kind", kind == null ? "" : kind);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(id)});
     }
 
@@ -768,7 +851,7 @@ public class EventDb extends SQLiteOpenHelper {
         values.put("timer_started_at", now);
         values.put("timer_accumulated_ms", 0);
         int changed = getWritableDatabase().update(TABLE, values,
-                "id = ? AND deleted_at = 0 AND completed = 0 AND kind = 'point' "
+                "id = ? AND deleted_at = 0 AND moved_to = 0 AND completed = 0 AND kind = 'point' "
                         + "AND task_type = 'study' AND timer_mode = 1 AND timer_active = 0",
                 new String[]{String.valueOf(id)});
         if (changed == 0) {
@@ -788,7 +871,7 @@ public class EventDb extends SQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.put("timer_started_at", 0);
         values.put("timer_accumulated_ms", accumulated);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
     }
@@ -800,7 +883,7 @@ public class EventDb extends SQLiteOpenHelper {
         }
         ContentValues values = new ContentValues();
         values.put("timer_started_at", now);
-        getWritableDatabase().update(TABLE, values, "id = ?",
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
     }
@@ -813,7 +896,7 @@ public class EventDb extends SQLiteOpenHelper {
         values.put("actual_study_minutes", Math.max(0, actualMinutes));
         values.put("reviewed", 1);
         values.put("completed", 1);
-        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0 AND moved_to = 0",
                 new String[]{String.valueOf(id)});
         scheduleChanged();
     }
@@ -822,7 +905,7 @@ public class EventDb extends SQLiteOpenHelper {
         List<Event> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, null,
-                "deleted_at = 0 AND interrupted = 1 AND interrupt_resolved = 0",
+                "deleted_at = 0 AND moved_to = 0 AND interrupted = 1 AND interrupt_resolved = 0",
                 null, null, null, "start_at DESC, id DESC")) {
             while (cursor.moveToNext()) {
                 events.add(read(cursor));
@@ -845,18 +928,18 @@ public class EventDb extends SQLiteOpenHelper {
     public void incrementCheck(long id, boolean yes) {
         String column = yes ? "check_yes" : "check_no";
         getWritableDatabase().execSQL("UPDATE " + TABLE + " SET " + column + " = " + column
-                + " + 1 WHERE id = ?", new Object[]{id});
+                + " + 1 WHERE id = ? AND moved_to = 0", new Object[]{id});
     }
 
     public void markReminded(long id) {
         ContentValues values = new ContentValues();
         values.put("reminded", 1);
-        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+        getWritableDatabase().update(TABLE, values, "id = ? AND moved_to = 0", new String[]{String.valueOf(id)});
     }
 
     public Event getById(long id) {
         try (Cursor cursor = getReadableDatabase().query(
-                TABLE, null, "id = ? AND deleted_at = 0", new String[]{String.valueOf(id)},
+                TABLE, null, "id = ? AND deleted_at = 0 AND moved_to = 0", new String[]{String.valueOf(id)},
                 null, null, null)) {
             if (cursor.moveToFirst()) {
                 return read(cursor);
@@ -868,7 +951,7 @@ public class EventDb extends SQLiteOpenHelper {
     public List<Event> getByDate(String date) {
         List<Event> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
-                TABLE, null, "date = ? AND deleted_at = 0 AND kind != 'quick'", new String[]{date},
+                TABLE, null, "date = ? AND deleted_at = 0 AND moved_to = 0 AND kind != 'quick'", new String[]{date},
                 null, null, "start_at ASC, id ASC")) {
             while (cursor.moveToNext()) {
                 events.add(read(cursor));
@@ -880,7 +963,7 @@ public class EventDb extends SQLiteOpenHelper {
     public List<Event> getByDateRange(String startDate, String endDate) {
         List<Event> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
-                TABLE, null, "date BETWEEN ? AND ? AND deleted_at = 0 AND kind != 'quick'", new String[]{startDate, endDate},
+                TABLE, null, "date BETWEEN ? AND ? AND deleted_at = 0 AND moved_to = 0 AND kind != 'quick'", new String[]{startDate, endDate},
                 null, null, "date ASC, start_at ASC, id ASC")) {
             while (cursor.moveToNext()) {
                 events.add(read(cursor));
@@ -889,10 +972,45 @@ public class EventDb extends SQLiteOpenHelper {
         return events;
     }
 
+    /** 历史与统计保留原任务。日程、闹钟和复盘队列只取未改期的当前版本。 */
+    List<Event> getRecords(String start, String end) {
+        List<Event> records = new ArrayList<>();
+        String sql = "SELECT e.*, n.plan_date AS next_date, n.plan_start_at AS next_start"
+                + " FROM events e LEFT JOIN events n ON n.id = e.moved_to"
+                + " WHERE e.date BETWEEN ? AND ? AND e.deleted_at = 0 AND e.kind != 'quick'"
+                + " ORDER BY e.date, e.start_at, e.id";
+        try (Cursor cursor = getReadableDatabase().rawQuery(sql, new String[]{start, end})) {
+            while (cursor.moveToNext()) {
+                Event event = read(cursor);
+                event.nextDate = cursor.getString(cursor.getColumnIndexOrThrow("next_date"));
+                event.nextStartAt = cursor.getLong(cursor.getColumnIndexOrThrow("next_start"));
+                records.add(event);
+            }
+        }
+        return records;
+    }
+
+    void saveDayReview(String date, String reflection, String adjustment) {
+        ContentValues values = new ContentValues();
+        values.put("date", date);
+        values.put("reflection", reflection);
+        values.put("adjustment", adjustment);
+        values.put("confirmed_at", System.currentTimeMillis());
+        getWritableDatabase().replaceOrThrow("daily_reviews", null, values);
+    }
+
+    String[] dayReview(String date) {
+        try (Cursor cursor = getReadableDatabase().query("daily_reviews",
+                new String[]{"reflection", "adjustment"}, "date = ?", new String[]{date},
+                null, null, null)) {
+            return cursor.moveToFirst() ? new String[]{cursor.getString(0), cursor.getString(1)} : null;
+        }
+    }
+
     public Set<String> getDatesWithEvents(String startDate, String endDate) {
         Set<String> dates = new HashSet<>();
         try (Cursor cursor = getReadableDatabase().rawQuery(
-                "SELECT DISTINCT date FROM " + TABLE + " WHERE date BETWEEN ? AND ? AND deleted_at = 0 AND kind != 'quick'",
+                "SELECT DISTINCT date FROM " + TABLE + " WHERE date BETWEEN ? AND ? AND deleted_at = 0 AND moved_to = 0 AND kind != 'quick'",
                 new String[]{startDate, endDate})) {
             while (cursor.moveToNext()) {
                 dates.add(cursor.getString(0));
@@ -905,7 +1023,7 @@ public class EventDb extends SQLiteOpenHelper {
         List<Event> events = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, null,
-                "deleted_at = 0 AND ((kind = 'point' AND completed = 0 AND (start_at > ? OR timer_active = 1)) OR "
+                "deleted_at = 0 AND moved_to = 0 AND ((kind = 'point' AND completed = 0 AND (start_at > ? OR timer_active = 1)) OR "
                         + "(kind = 'range' AND completed = 0 AND end_at > ?) OR "
                         + "(kind = 'quick' AND completed = 0))",
                 new String[]{String.valueOf(now), String.valueOf(now)},
@@ -922,7 +1040,7 @@ public class EventDb extends SQLiteOpenHelper {
         List<Long> ends = new ArrayList<>();
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, new String[]{"id", "end_at"},
-                "kind = 'quick' AND completed = 0 AND deleted_at = 0 AND end_at > start_at AND end_at <= ?",
+                "kind = 'quick' AND completed = 0 AND deleted_at = 0 AND moved_to = 0 AND end_at > start_at AND end_at <= ?",
                 new String[]{String.valueOf(now)}, null, null, "end_at ASC, id ASC")) {
             while (cursor.moveToNext()) {
                 ids.add(cursor.getLong(0));
@@ -937,7 +1055,7 @@ public class EventDb extends SQLiteOpenHelper {
     public Event getActiveQuick() {
         try (Cursor cursor = getReadableDatabase().query(
                 TABLE, null,
-                "kind = 'quick' AND completed = 0 AND deleted_at = 0",
+                "kind = 'quick' AND completed = 0 AND deleted_at = 0 AND moved_to = 0",
                 null, null, null, "start_at DESC, id DESC", "1")) {
             if (cursor.moveToFirst()) {
                 return read(cursor);
@@ -1050,6 +1168,14 @@ public class EventDb extends SQLiteOpenHelper {
     private Event read(Cursor cursor) {
         Event event = new Event();
         event.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+        event.planKind = cursor.getString(cursor.getColumnIndexOrThrow("plan_kind"));
+        event.planTitle = cursor.getString(cursor.getColumnIndexOrThrow("plan_title"));
+        event.planDate = cursor.getString(cursor.getColumnIndexOrThrow("plan_date"));
+        event.planStartAt = cursor.getLong(cursor.getColumnIndexOrThrow("plan_start_at"));
+        event.planEndAt = cursor.getLong(cursor.getColumnIndexOrThrow("plan_end_at"));
+        event.wasBad = cursor.getInt(cursor.getColumnIndexOrThrow("was_bad")) != 0;
+        event.movedTo = cursor.getLong(cursor.getColumnIndexOrThrow("moved_to"));
+        event.movedAt = cursor.getLong(cursor.getColumnIndexOrThrow("moved_at"));
         event.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
         event.note = cursor.getString(cursor.getColumnIndexOrThrow("note"));
         event.date = cursor.getString(cursor.getColumnIndexOrThrow("date"));

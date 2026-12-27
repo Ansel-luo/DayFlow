@@ -28,6 +28,108 @@ public final class StudyRulesTest {
                         + ", got " + result.active + "/" + result.next);
     }
 
+    private static final long MINUTE = 60_000L;
+
+    private static Event plan(int minutes) {
+        Event e = range(100 * MINUTE, (100 + minutes) * MINUTE);
+        e.planKind = Event.KIND_RANGE;
+        e.planStartAt = e.startAt;
+        e.planEndAt = e.endAt;
+        e.plannedStudyMinutes = minutes;
+        return e;
+    }
+
+    private static StudyStats totals(Event... events) {
+        StudyStats stats = new StudyStats();
+        for (Event e : events) stats.add(e, 200 * MINUTE);
+        return stats;
+    }
+
+    private static void studyRecords() {
+        Event e = plan(60);
+        e.studyStartedAt = e.startAt = 115 * MINUTE;
+        e.timerAccumulatedMs = 45 * MINUTE;
+        e.breakSeconds = 300;
+        e.completed = e.reviewed = true;
+        e.actualStudyMinutes = 40;
+        StudyStats s = totals(e);
+        check(s.planned == 60 && s.available == 40 && s.focused == 40, "plan and net");
+        check(s.lateMinutes == 15 && s.breakMinutes == 5, "delay and break");
+        check("67%".equals(s.completion()) && "100%".equals(s.concentration()), "independent rates");
+        check("100%".equals(StudyStats.focusRatio(e, 40, e.endAt)), "single-task net ratio");
+
+        Event missed = plan(60);
+        check(TimeUtils.reviewLimit(missed, missed.startAt - MINUTE) == 0, "no credit before start");
+        missed.completed = missed.reviewed = true;
+        missed.bad = true;
+        s = totals(e, missed);
+        check(StudyStats.done(e) && !StudyStats.done(missed), "failed is not completed on home");
+        check(s.failed == 1 && s.planned == 120 && s.credited == 40, "failures stay in plan");
+        check("33%".equals(s.completion()) && "100%".equals(s.concentration()), "never started");
+        check(TimeUtils.reviewLimit(missed, missed.endAt) == 0, "cannot credit a missed plan");
+
+        e.endAt += 30 * MINUTE;
+        e.timerAccumulatedMs += 30 * MINUTE;
+        e.actualStudyMinutes = 70;
+        s = totals(e, missed);
+        check(s.planned == 120 && s.focused == 70 && s.available == 70, "extension keeps original");
+        check("50%".equals(s.completion()), "overtime cannot cover a different plan");
+        e.endAt = 130 * MINUTE;
+        e.timerAccumulatedMs = 15 * MINUTE;
+        e.actualStudyMinutes = 5;
+        s = totals(e);
+        check(s.available == 10 && s.planned == 60, "early finish");
+        check("8%".equals(s.completion()) && "50%".equals(s.concentration()), "early rates");
+
+        Event quick = plan(20);
+        quick.planKind = Event.KIND_QUICK;
+        quick.completed = quick.reviewed = true;
+        quick.studyStartedAt = quick.startAt;
+        quick.timerAccumulatedMs = 20 * MINUTE;
+        quick.actualStudyMinutes = 16;
+        s = totals(e, quick);
+        check(s.planned == 60 && s.credited == 5 && s.focused == 21, "quick outside commitment");
+        check("70%".equals(s.concentration()), "weighted by minutes");
+        quick.planKind = Event.KIND_POINT;
+        s = totals(quick);
+        check("--".equals(s.completion()) && "80%".equals(s.concentration()), "point timer");
+        quick.planKind = "";
+        s = totals(quick);
+        check(s.legacy == 1 && s.planned == 0 && s.focused == 16, "unknown old plan");
+        quick.studyStartedAt = quick.timerAccumulatedMs = 0;
+        check("--".equals(totals(quick).concentration()), "no inferred legacy timer");
+        check("--".equals(StudyStats.focusRatio(quick, 16, quick.endAt)), "no inferred legacy card ratio");
+        quick.timerAccumulatedMs = 10 * MINUTE;
+        check("--".equals(StudyStats.focusRatio(quick, 16, quick.endAt))
+                && "--".equals(totals(quick).concentration()), "legacy self-report above measured time");
+
+        Event moved = plan(60);
+        moved.movedTo = 77;
+        moved.movedAt = moved.startAt - 1;
+        s = totals(moved);
+        check(s.moved == 1 && s.planned == 0 && s.failed == 0, "moved before start");
+        moved.movedAt = moved.startAt;
+        check(totals(moved).planned == 60 && totals(moved).failed == 1, "moved at start keeps commitment");
+        moved.bad = true;
+        moved.movedAt = moved.startAt - 1;
+        check(totals(moved).planned == 60 && totals(moved).failed == 1, "moved failure");
+        e.movedTo = 99;
+        e.movedAt = e.endAt + MINUTE;
+        check(totals(e).focused == 5 && totals(e).planned == 60, "archived actual time");
+        moved.deletedAt = 1;
+        check(totals(moved).moved == 0 && totals(moved).planned == 0, "trash excluded");
+        e.reviewed = false;
+        e.reminded = true;
+        check(!StudyStats.needsReview(e), "archive cannot reopen a review");
+        e.movedTo = 0;
+        check(totals(e).pending == 1 && totals(e).focused == 0, "awaiting review");
+        e.taskType = Event.TYPE_OTHER;
+        check(totals(e).planned == 0 && totals(e).available == 0, "non-study task");
+        Event future = plan(180);
+        check(totals(future).planned == 0, "not due");
+        check("--".equals(totals().completion()) && "--".equals(totals().concentration()), "empty day");
+    }
+
     public static void main(String[] args) {
         long none = Long.MAX_VALUE;
         Event a = range(10, 30);
@@ -80,6 +182,7 @@ public final class StudyRulesTest {
         check(TimeUtils.elapsedMinutes(1) == 1, "short timer");
         check(TimeUtils.elapsedMinutes(60000) == 1, "one minute");
         check(TimeUtils.elapsedMinutes(60001) == 2, "round up once");
+        studyRecords();
         System.out.println(checks + " checks passed");
     }
 }

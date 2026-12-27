@@ -291,18 +291,20 @@ public class MainActivity extends PageActivity {
         refreshQuickTimerBanner();
 
         int done = 0;
-        long totalMillis = 0L;
+        int planned = 0;
+        boolean unknownPlan = false;
         for (Event event : events) {
-            if (event.completed && !event.bad) {
+            if (StudyStats.done(event)) {
                 done++;
             }
             if (Event.KIND_RANGE.equals(event.kind)) {
-                totalMillis += Math.max(0L, event.endAt - event.startAt);
+                planned += StudyStats.originalMinutes(event);
+                unknownPlan |= event.planKind.isEmpty();
             }
         }
         tvStatCount.setText(String.valueOf(events.size()));
         tvStatDone.setText(String.valueOf(done));
-        tvStatDuration.setText(TimeUtils.durationText(totalMillis));
+        tvStatDuration.setText(unknownPlan && planned == 0 ? "未知" : TimeUtils.minutesText(planned));
         tvListCount.setText(events.isEmpty() ? "暂无安排" : events.size() + " 项");
 
         updatePermissionBanner();
@@ -395,15 +397,16 @@ public class MainActivity extends PageActivity {
             dates.add(event.date);
             int[] stat = stats.get(event.date);
             if (stat == null) {
-                stat = new int[]{0, 0, 0};
+                stat = new int[4]; // 原计划分钟、已完成数、日程数、原计划未知数
                 stats.put(event.date, stat);
             }
             stat[2]++;
-            if (event.completed && !event.bad) {
+            if (StudyStats.done(event)) {
                 stat[1]++;
             }
             if (Event.KIND_RANGE.equals(event.kind)) {
-                stat[0] += TimeUtils.minutesBetween(event.startAt, event.endAt);
+                stat[0] += StudyStats.originalMinutes(event);
+                if (event.planKind.isEmpty()) stat[3]++;
             }
         }
 
@@ -437,8 +440,9 @@ public class MainActivity extends PageActivity {
             int planMinutes = stat == null ? 0 : stat[0];
             int doneCount = stat == null ? 0 : stat[1];
             int totalCount = stat == null ? 0 : stat[2];
-            tvPlan.setText("计划" + TimeUtils.compactMinutes(planMinutes));
-            tvRate.setText(totalCount == 0 ? "完成--" : "完成" + Math.round(doneCount * 100.0 / totalCount) + "%");
+            tvPlan.setText(stat != null && stat[3] > 0 && planMinutes == 0
+                    ? "计划未知" : "计划" + TimeUtils.compactMinutes(planMinutes));
+            tvRate.setText(totalCount == 0 ? "已完 --" : "已完 " + doneCount + "/" + totalCount);
 
             if (date.equals(selectedDate)) {
                 item.setBackgroundResource(R.drawable.bg_day_selected);
@@ -491,7 +495,7 @@ public class MainActivity extends PageActivity {
             boolean point = Event.KIND_POINT.equals(event.kind);
             boolean study = !point && Event.TYPE_STUDY.equals(event.taskType);
             boolean otherRange = !point && !study;
-            boolean done = event.completed;
+            boolean done = StudyStats.done(event);
 
             if (point) {
                 tvStart.setText(TimeUtils.timeText(event.startAt));
@@ -538,13 +542,12 @@ public class MainActivity extends PageActivity {
 
             if (study) {
                 ratioWrap.setVisibility(View.VISIBLE);
-                int effectivePlan = TimeUtils.effectivePlannedStudyMinutes(event, now);
-                if (event.bad) {
-                    tvRatio.setText("0%");
+                if (event.bad && !event.reviewed) {
+                    tvRatio.setText("--");
                     tvRatio.setTextColor(getColor(R.color.red_dark));
                     tvRatioLabel.setText("认真占比 ›");
                 } else if (event.reviewed) {
-                    tvRatio.setText(TimeUtils.ratioText(event.actualStudyMinutes, effectivePlan));
+                    tvRatio.setText(StudyStats.focusRatio(event, event.actualStudyMinutes, now));
                     tvRatio.setTextColor(getColor(event.completed ? R.color.ink_soft : R.color.primary_dark));
                     tvRatioLabel.setText("认真占比 ›");
                 } else {
@@ -598,8 +601,12 @@ public class MainActivity extends PageActivity {
                 metaColor = getColor(R.color.primary_dark);
             } else if (event.completed && otherRange && event.actualDoingMinutes > 0) {
                 meta = "实际做了 " + TimeUtils.minutesText(event.actualDoingMinutes);
-            } else if (event.completed && study && !event.reviewed) {
+            } else if (StudyStats.needsReview(event)) {
                 meta = "待复盘";
+            } else if (StudyStats.failed(event)) {
+                meta = "未完成 · 认真学习 0 分钟";
+                metaBg = R.drawable.bg_tag_red;
+                metaColor = getColor(R.color.red_dark);
             } else if (event.completed && study && event.reviewed) {
                 String breakText = TimeUtils.totalBreakSeconds(event, now) > 0
                         ? " · 休息" + TimeUtils.minutesText(TimeUtils.breakMinutes(event, now)) : "";
