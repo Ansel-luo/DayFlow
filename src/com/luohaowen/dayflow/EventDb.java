@@ -1,0 +1,1031 @@
+package com.luohaowen.dayflow;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+public class EventDb extends SQLiteOpenHelper {
+    private static final String DB_NAME = "dayflow.db";
+    private static final int DB_VERSION = 9;
+    private static final String TABLE = "events";
+    private static final String TABLE_TEMPLATES = "templates";
+    private static final String TABLE_GOALS = "goals";
+    private static final String TABLE_UNPLANNED = "unplanned";
+    private static final String TABLE_TODOS = "todos";
+
+    private static EventDb instance;
+
+    private EventDb(Context context) {
+        super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
+    }
+
+    public static synchronized EventDb get(Context context) {
+        if (instance == null) {
+            instance = new EventDb(context);
+        }
+        return instance;
+    }
+
+    @Override
+    public void onCreate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE " + TABLE + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "note TEXT NOT NULL DEFAULT '',"
+                + "date TEXT NOT NULL,"
+                + "start_at INTEGER NOT NULL,"
+                + "end_at INTEGER NOT NULL,"
+                + "remind INTEGER NOT NULL DEFAULT 1,"
+                + "lead_minutes INTEGER NOT NULL DEFAULT 0,"
+                + "completed INTEGER NOT NULL DEFAULT 0,"
+                + "reminded INTEGER NOT NULL DEFAULT 0,"
+                + "kind TEXT NOT NULL DEFAULT 'range',"
+                + "task_type TEXT NOT NULL DEFAULT 'other',"
+                + "planned_study_minutes INTEGER NOT NULL DEFAULT 0,"
+                + "actual_study_minutes INTEGER NOT NULL DEFAULT 0,"
+                + "reviewed INTEGER NOT NULL DEFAULT 1,"
+                + "bad INTEGER NOT NULL DEFAULT 0,"
+                + "template_id INTEGER NOT NULL DEFAULT -1,"
+                + "end_sound_uri TEXT NOT NULL DEFAULT '',"
+                + "check_yes INTEGER NOT NULL DEFAULT 0,"
+                + "check_no INTEGER NOT NULL DEFAULT 0,"
+                + "check1_at INTEGER NOT NULL DEFAULT 0,"
+                + "check2_at INTEGER NOT NULL DEFAULT 0,"
+                + "actual_doing_minutes INTEGER NOT NULL DEFAULT 0,"
+                + "break_seconds INTEGER NOT NULL DEFAULT 0,"
+                + "break_started_at INTEGER NOT NULL DEFAULT 0,"
+                + "deleted_at INTEGER NOT NULL DEFAULT 0,"
+                + "source_type TEXT NOT NULL DEFAULT '',"
+                + "source_id INTEGER NOT NULL DEFAULT -1,"
+                + "interrupted INTEGER NOT NULL DEFAULT 0,"
+                + "interrupt_started_at INTEGER NOT NULL DEFAULT 0,"
+                + "interrupt_accumulated_ms INTEGER NOT NULL DEFAULT 0,"
+                + "interrupt_resolved INTEGER NOT NULL DEFAULT 0,"
+                + "interrupt_kind TEXT NOT NULL DEFAULT '',"
+                + "timer_mode INTEGER NOT NULL DEFAULT 0,"
+                + "timer_active INTEGER NOT NULL DEFAULT 0,"
+                + "timer_started_at INTEGER NOT NULL DEFAULT 0,"
+                + "timer_accumulated_ms INTEGER NOT NULL DEFAULT 0,"
+                + "study_started_at INTEGER NOT NULL DEFAULT 0"
+                + ")");
+        db.execSQL("CREATE INDEX idx_events_date ON " + TABLE + " (date)");
+        createExtraTables(db);
+    }
+
+    private void createExtraTables(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_TEMPLATES + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "task_type TEXT NOT NULL DEFAULT 'study',"
+                + "plan_minutes INTEGER NOT NULL DEFAULT 60"
+                + ")");
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_GOALS + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "target_date TEXT NOT NULL DEFAULT '',"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "last_notified_date TEXT NOT NULL DEFAULT ''"
+                + ")");
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_UNPLANNED + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "deleted_at INTEGER NOT NULL DEFAULT 0"
+                + ")");
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_TODOS + " ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "title TEXT NOT NULL,"
+                + "due_date TEXT NOT NULL,"
+                + "created_at INTEGER NOT NULL DEFAULT 0,"
+                + "deleted_at INTEGER NOT NULL DEFAULT 0,"
+                + "remind_dates TEXT NOT NULL DEFAULT ''"
+                + ")");
+    }
+
+    @Override
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            addColumn(db, "kind", "TEXT NOT NULL DEFAULT 'range'");
+            addColumn(db, "task_type", "TEXT NOT NULL DEFAULT 'other'");
+            addColumn(db, "planned_study_minutes", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "actual_study_minutes", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "reviewed", "INTEGER NOT NULL DEFAULT 1");
+            addColumn(db, "bad", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "template_id", "INTEGER NOT NULL DEFAULT -1");
+            addColumn(db, "end_sound_uri", "TEXT NOT NULL DEFAULT ''");
+            addColumn(db, "check_yes", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "check_no", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "check1_at", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "check2_at", "INTEGER NOT NULL DEFAULT 0");
+            addColumn(db, "actual_doing_minutes", "INTEGER NOT NULL DEFAULT 0");
+            createExtraTables(db);
+        }
+        if (oldVersion < 3) {
+            createExtraTables(db);
+            migrateOldGoal(db);
+        }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, TABLE, "break_seconds", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "break_started_at", "INTEGER NOT NULL DEFAULT 0");
+            createExtraTables(db);
+            addColumnIfMissing(db, TABLE_GOALS, "last_notified_date", "TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 5) {
+            addColumnIfMissing(db, TABLE, "deleted_at", "INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 6) {
+            addColumnIfMissing(db, TABLE, "source_type", "TEXT NOT NULL DEFAULT ''");
+            addColumnIfMissing(db, TABLE, "source_id", "INTEGER NOT NULL DEFAULT -1");
+            createExtraTables(db);
+            addColumnIfMissing(db, TABLE_UNPLANNED, "deleted_at", "INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 7) {
+            addColumnIfMissing(db, TABLE, "interrupted", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "interrupt_started_at", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "interrupt_accumulated_ms", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "interrupt_resolved", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "interrupt_kind", "TEXT NOT NULL DEFAULT ''");
+        }
+        if (oldVersion < 8) {
+            addColumnIfMissing(db, TABLE, "timer_mode", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "timer_active", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "timer_started_at", "INTEGER NOT NULL DEFAULT 0");
+            addColumnIfMissing(db, TABLE, "timer_accumulated_ms", "INTEGER NOT NULL DEFAULT 0");
+        }
+        if (oldVersion < 9) {
+            addColumnIfMissing(db, TABLE, "study_started_at", "INTEGER NOT NULL DEFAULT 0");
+        }
+    }
+
+    private void addColumnIfMissing(SQLiteDatabase db, String table, String column, String definition) {
+        try (Cursor cursor = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            int nameIndex = cursor.getColumnIndex("name");
+            while (cursor.moveToNext()) {
+                if (column.equals(cursor.getString(nameIndex))) {
+                    return;
+                }
+            }
+        }
+        db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+    }
+
+    private boolean tableExists(SQLiteDatabase db, String name) {
+        try (Cursor cursor = db.rawQuery(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
+                new String[]{name})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    private void migrateOldGoal(SQLiteDatabase db) {
+        if (!tableExists(db, "goal")) {
+            return;
+        }
+        try (Cursor cursor = db.query("goal", new String[]{"title", "target_date"}, null, null, null, null, null)) {
+            while (cursor.moveToNext()) {
+                ContentValues values = new ContentValues();
+                values.put("title", cursor.getString(0));
+                values.put("target_date", cursor.getString(1) == null ? "" : cursor.getString(1));
+                values.put("created_at", System.currentTimeMillis());
+                db.insert(TABLE_GOALS, null, values);
+            }
+        } catch (Exception ignored) {
+        }
+        db.execSQL("DROP TABLE IF EXISTS goal");
+    }
+
+    private void addColumn(SQLiteDatabase db, String column, String definition) {
+        db.execSQL("ALTER TABLE " + TABLE + " ADD COLUMN " + column + " " + definition);
+    }
+
+    private ContentValues valuesOf(Event event) {
+        ContentValues values = new ContentValues();
+        values.put("title", event.title);
+        values.put("note", event.note == null ? "" : event.note);
+        values.put("date", event.date);
+        values.put("start_at", event.startAt);
+        values.put("end_at", event.endAt);
+        values.put("remind", event.remind ? 1 : 0);
+        values.put("lead_minutes", event.leadMinutes);
+        values.put("completed", event.completed ? 1 : 0);
+        values.put("kind", event.kind == null ? Event.KIND_RANGE : event.kind);
+        values.put("task_type", event.taskType == null ? Event.TYPE_OTHER : event.taskType);
+        values.put("planned_study_minutes", event.plannedStudyMinutes);
+        values.put("actual_study_minutes", event.actualStudyMinutes);
+        values.put("reviewed", event.reviewed ? 1 : 0);
+        values.put("bad", event.bad ? 1 : 0);
+        values.put("template_id", event.templateId);
+        values.put("end_sound_uri", event.endSoundUri == null ? "" : event.endSoundUri);
+        values.put("check_yes", event.checkYes);
+        values.put("check_no", event.checkNo);
+        values.put("check1_at", event.check1At);
+        values.put("check2_at", event.check2At);
+        values.put("actual_doing_minutes", event.actualDoingMinutes);
+        values.put("break_seconds", event.breakSeconds);
+        values.put("break_started_at", event.breakStartedAt);
+        values.put("deleted_at", event.deletedAt);
+        values.put("source_type", event.sourceType == null ? "" : event.sourceType);
+        values.put("source_id", event.sourceId);
+        values.put("interrupted", event.interrupted ? 1 : 0);
+        values.put("interrupt_started_at", event.interruptStartedAt);
+        values.put("interrupt_accumulated_ms", event.interruptAccumulatedMs);
+        values.put("interrupt_resolved", event.interruptResolved ? 1 : 0);
+        values.put("interrupt_kind", event.interruptKind == null ? "" : event.interruptKind);
+        values.put("timer_mode", event.timerMode ? 1 : 0);
+        values.put("timer_active", event.timerActive ? 1 : 0);
+        values.put("timer_started_at", event.timerStartedAt);
+        values.put("timer_accumulated_ms", event.timerAccumulatedMs);
+        values.put("study_started_at", event.studyStartedAt);
+        return values;
+    }
+
+    public long insert(Event event) {
+        ContentValues values = valuesOf(event);
+        values.put("reminded", 0);
+        long id = getWritableDatabase().insertOrThrow(TABLE, null, values);
+        event.id = id;
+        event.reminded = false;
+        return id;
+    }
+
+    public void update(Event event) {
+        ContentValues values = valuesOf(event);
+        values.put("reminded", 0);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(event.id)});
+        event.reminded = false;
+    }
+
+    public void delete(long id) {
+        getWritableDatabase().delete(TABLE, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void softDelete(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", now);
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void restore(long id) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", 0);
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at > 0",
+                new String[]{String.valueOf(id)});
+    }
+
+    public List<Event> getDeletedEvents() {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null, "deleted_at > 0", null,
+                null, null, "deleted_at DESC, id DESC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public void setCompleted(long id, boolean completed) {
+        ContentValues values = new ContentValues();
+        values.put("completed", completed ? 1 : 0);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void autoCompletePast(long now) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues values = new ContentValues();
+        values.put("completed", 1);
+        db.update(TABLE, values, "completed = 0 AND kind = 'range' AND end_at <= ? AND deleted_at = 0",
+                new String[]{String.valueOf(now)});
+    }
+
+    public void updateStudyReview(long id, int minutes, boolean clearBad) {
+        ContentValues values = new ContentValues();
+        values.put("actual_study_minutes", Math.max(0, minutes));
+        values.put("reviewed", 1);
+        if (clearBad) {
+            values.put("bad", 0);
+        }
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void updateDoingMinutes(long id, int minutes) {
+        ContentValues values = new ContentValues();
+        values.put("actual_doing_minutes", Math.max(0, minutes));
+        if (minutes > 0) {
+            values.put("bad", 0);
+        }
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void markBad(long id) {
+        ContentValues values = new ContentValues();
+        values.put("bad", 1);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void clearBad(long id) {
+        ContentValues values = new ContentValues();
+        values.put("bad", 0);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void startBreak(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("break_started_at", now);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void stopBreak(long id, long now) {
+        Event event = getById(id);
+        if (event == null || event.breakStartedAt <= 0) {
+            return;
+        }
+        long end = event.endAt > 0 ? Math.min(now, event.endAt) : now;
+        long elapsed = Math.max(0L, end - event.breakStartedAt) / 1000L;
+        ContentValues values = new ContentValues();
+        values.put("break_seconds", event.breakSeconds + elapsed);
+        values.put("break_started_at", 0);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void stopAllBreaks(long now) {
+        stopBreaks(now, false);
+    }
+
+    public void stopExpiredBreaks(long now) {
+        stopBreaks(now, true);
+    }
+
+    private void stopBreaks(long now, boolean onlyExpired) {
+        List<Long> ids = new ArrayList<>();
+        String selection = onlyExpired
+                ? "break_started_at > 0 AND end_at <= ? AND deleted_at = 0"
+                : "break_started_at > 0 AND deleted_at = 0";
+        String[] args = onlyExpired ? new String[]{String.valueOf(now)} : null;
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, new String[]{"id"}, selection, args, null, null, null)) {
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0));
+            }
+        }
+        for (Long id : ids) {
+            stopBreak(id, now);
+        }
+    }
+
+    public List<Event> getUnfinishedScheduled(long now) {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null,
+                "deleted_at = 0 AND kind IN ('range','point') AND (bad = 1 OR (completed = 0 AND end_at <= ?))",
+                new String[]{String.valueOf(now)},
+                null, null, "start_at DESC, id DESC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public void resolveUnfinished(long id) {
+        ContentValues values = new ContentValues();
+        values.put("bad", 0);
+        values.put("completed", 1);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    // ---------- unplanned tasks ----------
+
+    public List<UnplannedTask> getUnplannedTasks() {
+        return getUnplannedTasksWhere("deleted_at = 0", "created_at DESC, id DESC");
+    }
+
+    public List<UnplannedTask> getDeletedUnplannedTasks() {
+        return getUnplannedTasksWhere("deleted_at > 0", "deleted_at DESC, id DESC");
+    }
+
+    private List<UnplannedTask> getUnplannedTasksWhere(String selection, String orderBy) {
+        List<UnplannedTask> list = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_UNPLANNED, null, selection, null, null, null, orderBy)) {
+            while (cursor.moveToNext()) {
+                UnplannedTask task = new UnplannedTask();
+                task.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+                task.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
+                task.createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at"));
+                task.deletedAt = cursor.getLong(cursor.getColumnIndexOrThrow("deleted_at"));
+                list.add(task);
+            }
+        }
+        return list;
+    }
+
+    public void softDeleteUnplanned(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", now);
+        getWritableDatabase().update(TABLE_UNPLANNED, values,
+                "id = ? AND deleted_at = 0", new String[]{String.valueOf(id)});
+    }
+
+    public void restoreUnplanned(long id) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", 0);
+        getWritableDatabase().update(TABLE_UNPLANNED, values,
+                "id = ? AND deleted_at > 0", new String[]{String.valueOf(id)});
+    }
+
+    public List<Todo> getTodos() {
+        return getTodosWhere("deleted_at = 0", "due_date ASC, id DESC");
+    }
+
+    public List<Todo> getDeletedTodos() {
+        return getTodosWhere("deleted_at > 0", "deleted_at DESC, id DESC");
+    }
+
+    private List<Todo> getTodosWhere(String selection, String orderBy) {
+        List<Todo> list = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_TODOS, null, selection, null, null, null, orderBy)) {
+            while (cursor.moveToNext()) {
+                list.add(readTodo(cursor));
+            }
+        }
+        return list;
+    }
+
+    public Todo getTodo(long id) {
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_TODOS, null, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)}, null, null, null)) {
+            if (cursor.moveToFirst()) {
+                return readTodo(cursor);
+            }
+        }
+        return null;
+    }
+
+    public long insertTodo(Todo todo) {
+        ContentValues values = new ContentValues();
+        values.put("title", todo.title);
+        values.put("due_date", todo.dueDate);
+        values.put("created_at", todo.createdAt > 0 ? todo.createdAt : System.currentTimeMillis());
+        values.put("deleted_at", 0);
+        values.put("remind_dates", todo.remindDates == null ? "" : todo.remindDates);
+        long id = getWritableDatabase().insertOrThrow(TABLE_TODOS, null, values);
+        todo.id = id;
+        return id;
+    }
+
+    public void updateTodo(Todo todo) {
+        ContentValues values = new ContentValues();
+        values.put("title", todo.title);
+        values.put("due_date", todo.dueDate);
+        values.put("remind_dates", todo.remindDates == null ? "" : todo.remindDates);
+        getWritableDatabase().update(TABLE_TODOS, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(todo.id)});
+    }
+
+    public void softDeleteTodo(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", now);
+        getWritableDatabase().update(TABLE_TODOS, values,
+                "id = ? AND deleted_at = 0", new String[]{String.valueOf(id)});
+    }
+
+    public void restoreTodo(long id) {
+        ContentValues values = new ContentValues();
+        values.put("deleted_at", 0);
+        getWritableDatabase().update(TABLE_TODOS, values,
+                "id = ? AND deleted_at > 0", new String[]{String.valueOf(id)});
+    }
+
+    private Todo readTodo(Cursor cursor) {
+        Todo todo = new Todo();
+        todo.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+        todo.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
+        todo.dueDate = cursor.getString(cursor.getColumnIndexOrThrow("due_date"));
+        todo.createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at"));
+        todo.deletedAt = cursor.getLong(cursor.getColumnIndexOrThrow("deleted_at"));
+        todo.remindDates = cursor.getString(cursor.getColumnIndexOrThrow("remind_dates"));
+        return todo;
+    }
+
+    public void restoreSource(Event event) {
+        if (event == null || event.sourceId <= 0) {
+            return;
+        }
+        if ("unplanned".equals(event.sourceType)) {
+            restoreUnplanned(event.sourceId);
+        } else if ("todo".equals(event.sourceType)) {
+            restoreTodo(event.sourceId);
+        }
+    }
+
+    /** 日程重新回到已计划状态时，把被恢复出来的待办/未计划来源再次隐藏。 */
+    public void consumeSource(Event event) {
+        if (event == null || event.sourceId <= 0) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if ("unplanned".equals(event.sourceType)) {
+            softDeleteUnplanned(event.sourceId, now);
+        } else if ("todo".equals(event.sourceType)) {
+            softDeleteTodo(event.sourceId, now);
+        }
+    }
+
+    public void setStartRemind(long id, boolean enabled) {
+        ContentValues values = new ContentValues();
+        values.put("remind", enabled ? 1 : 0);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    /**
+     * 通过学习任务的数学确认后，真正的学习从此刻才开始。
+     * 日程的显示开始时间也同步改到此刻；原来的结束时间保留（已经过期才顺延）。
+     */
+    public Event confirmStudyStart(long id, long now) {
+        Event event = getById(id);
+        if (event == null) {
+            return null;
+        }
+        if (event.studyStartedAt > 0) {
+            return event;
+        }
+        long originalDuration = Math.max(0L, event.endAt - event.startAt);
+        if (originalDuration < 60_000L) {
+            originalDuration = Math.max(5L, (long) event.plannedStudyMinutes) * 60_000L;
+        }
+        long newEnd = event.endAt;
+        if (newEnd <= now) {
+            newEnd = now + Math.max(5 * 60_000L, originalDuration);
+        }
+        int planned = Math.max(1, (int) ((newEnd - now) / 60_000L));
+        ContentValues values = new ContentValues();
+        values.put("date", TimeUtils.localDate(now).toString());
+        values.put("start_at", now);
+        values.put("end_at", newEnd);
+        values.put("planned_study_minutes", planned);
+        values.put("study_started_at", now);
+        values.put("completed", 0);
+        values.put("bad", 0);
+        values.put("reviewed", 0);
+        values.put("break_seconds", 0);
+        values.put("break_started_at", 0);
+        values.put("timer_active", 1);
+        values.put("timer_started_at", now);
+        values.put("timer_accumulated_ms", 0);
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+        return getById(id);
+    }
+
+    public Event postponeTimedEnd(long id, long extraMs) {
+        Event event = getById(id);
+        if (event == null) {
+            return null;
+        }
+        long safeExtra = Math.max(60_000L, extraMs);
+        long baseEnd = Math.max(event.endAt, System.currentTimeMillis());
+        ContentValues values = new ContentValues();
+        values.put("end_at", baseEnd + safeExtra);
+        int extraMinutes = Math.max(1, (int) Math.round(safeExtra / 60_000.0));
+        if (Event.TYPE_STUDY.equals(event.taskType)) {
+            values.put("planned_study_minutes", event.plannedStudyMinutes + extraMinutes);
+        }
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+        return getById(id);
+    }
+
+    /** 提前结束：结束时间改成真实结束时间，并按计时器记录实际时长。 */
+    public int finishTimedEarly(long id, long now) {
+        Event event = getById(id);
+        if (event == null) {
+            return 0;
+        }
+        long elapsedMs = TimeUtils.timerElapsedMs(event, now);
+        int minutes = elapsedMs > 0 ? (int) Math.ceil(elapsedMs / 60_000.0) : 0;
+        ContentValues values = new ContentValues();
+        values.put("kind", Event.KIND_RANGE);
+        values.put("end_at", Math.max(event.startAt, now));
+        values.put("completed", 1);
+        values.put("reviewed", 1);
+        values.put("timer_active", 0);
+        values.put("timer_started_at", 0);
+        values.put("timer_accumulated_ms", 0);
+        values.put("timer_mode", 0);
+        values.put("bad", 0);
+        if (Event.TYPE_STUDY.equals(event.taskType)) {
+            values.put("actual_study_minutes", Math.max(0, minutes));
+        } else {
+            values.put("actual_doing_minutes", Math.max(0, minutes));
+        }
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+        return Math.max(0, minutes);
+    }
+
+    /**
+     * 到结束时间收口计时。学习任务仍然进入强制复盘；
+     * 如果从未确认开始，则实际学习分钟只能是 0，由复盘页锁定。
+     */
+    public Event finalizeTimedAtEnd(long id, long now) {
+        Event event = getById(id);
+        if (event == null) {
+            return null;
+        }
+        long elapsed = TimeUtils.timerElapsedMs(event, now);
+        int minutes = elapsed > 0 ? (int) Math.ceil(elapsed / 60_000.0) : 0;
+        ContentValues values = new ContentValues();
+        values.put("completed", 1);
+        values.put("timer_active", 0);
+        values.put("timer_started_at", 0);
+        values.put("timer_accumulated_ms", elapsed);
+        if (Event.TYPE_STUDY.equals(event.taskType)) {
+            values.put("actual_study_minutes", event.studyStartedAt > 0 ? Math.max(0, minutes) : 0);
+            values.put("reviewed", 0);
+        } else {
+            values.put("actual_doing_minutes", Math.max(0, minutes));
+        }
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+        return getById(id);
+    }
+
+    public void startInterrupt(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("interrupted", 1);
+        values.put("interrupt_started_at", now);
+        values.put("interrupt_accumulated_ms", 0);
+        values.put("interrupt_resolved", 0);
+        values.put("interrupt_kind", "");
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void pauseInterrupt(long id, long now) {
+        Event event = getById(id);
+        if (event == null || !event.interrupted || event.interruptStartedAt <= 0) {
+            return;
+        }
+        long accumulated = event.interruptAccumulatedMs
+                + Math.max(0L, now - event.interruptStartedAt);
+        ContentValues values = new ContentValues();
+        values.put("interrupt_started_at", 0);
+        values.put("interrupt_accumulated_ms", accumulated);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void resumeInterrupt(long id, long now) {
+        Event event = getById(id);
+        if (event == null || !event.interrupted || event.interruptStartedAt > 0) {
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("interrupt_started_at", now);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void finishInterruptTimer(long id, long now) {
+        pauseInterrupt(id, now);
+    }
+
+    public void resolveInterrupt(long id, String kind, long now) {
+        pauseInterrupt(id, now);
+        ContentValues values = new ContentValues();
+        values.put("interrupt_resolved", 1);
+        values.put("interrupt_kind", kind == null ? "" : kind);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void startStudyTimer(long id, long now) {
+        ContentValues values = new ContentValues();
+        values.put("timer_active", 1);
+        values.put("timer_started_at", now);
+        values.put("timer_accumulated_ms", 0);
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void pauseStudyTimer(long id, long now) {
+        Event event = getById(id);
+        if (event == null || !event.timerActive || event.timerStartedAt <= 0) {
+            return;
+        }
+        long accumulated = event.timerAccumulatedMs
+                + Math.max(0L, now - event.timerStartedAt);
+        ContentValues values = new ContentValues();
+        values.put("timer_started_at", 0);
+        values.put("timer_accumulated_ms", accumulated);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void resumeStudyTimer(long id, long now) {
+        Event event = getById(id);
+        if (event == null || !event.timerActive || event.timerStartedAt > 0) {
+            return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("timer_started_at", now);
+        getWritableDatabase().update(TABLE, values, "id = ?",
+                new String[]{String.valueOf(id)});
+    }
+
+    public void finishStudyTimer(long id, int actualMinutes) {
+        ContentValues values = new ContentValues();
+        values.put("timer_active", 0);
+        values.put("timer_started_at", 0);
+        values.put("timer_accumulated_ms", 0);
+        values.put("actual_study_minutes", Math.max(0, actualMinutes));
+        values.put("reviewed", 1);
+        values.put("completed", 1);
+        getWritableDatabase().update(TABLE, values, "id = ? AND deleted_at = 0",
+                new String[]{String.valueOf(id)});
+    }
+
+    public List<Event> getUnresolvedInterrupts() {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null,
+                "deleted_at = 0 AND interrupted = 1 AND interrupt_resolved = 0",
+                null, null, null, "start_at DESC, id DESC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public long insertUnplannedTask(String title) {
+        ContentValues values = new ContentValues();
+        values.put("title", title);
+        values.put("created_at", System.currentTimeMillis());
+        return getWritableDatabase().insertOrThrow(TABLE_UNPLANNED, null, values);
+    }
+
+    public void deleteUnplannedTask(long id) {
+        getWritableDatabase().delete(TABLE_UNPLANNED, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void incrementCheck(long id, boolean yes) {
+        String column = yes ? "check_yes" : "check_no";
+        getWritableDatabase().execSQL("UPDATE " + TABLE + " SET " + column + " = " + column
+                + " + 1 WHERE id = ?", new Object[]{id});
+    }
+
+    public void markReminded(long id) {
+        ContentValues values = new ContentValues();
+        values.put("reminded", 1);
+        getWritableDatabase().update(TABLE, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public Event getById(long id) {
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null, "id = ? AND deleted_at = 0", new String[]{String.valueOf(id)},
+                null, null, null)) {
+            if (cursor.moveToFirst()) {
+                return read(cursor);
+            }
+        }
+        return null;
+    }
+
+    public List<Event> getByDate(String date) {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null, "date = ? AND deleted_at = 0 AND kind != 'quick'", new String[]{date},
+                null, null, "start_at ASC, id ASC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public List<Event> getByDateRange(String startDate, String endDate) {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null, "date BETWEEN ? AND ? AND deleted_at = 0 AND kind != 'quick'", new String[]{startDate, endDate},
+                null, null, "date ASC, start_at ASC, id ASC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public Set<String> getDatesWithEvents(String startDate, String endDate) {
+        Set<String> dates = new HashSet<>();
+        try (Cursor cursor = getReadableDatabase().rawQuery(
+                "SELECT DISTINCT date FROM " + TABLE + " WHERE date BETWEEN ? AND ? AND deleted_at = 0 AND kind != 'quick'",
+                new String[]{startDate, endDate})) {
+            while (cursor.moveToNext()) {
+                dates.add(cursor.getString(0));
+            }
+        }
+        return dates;
+    }
+
+    public List<Event> getActiveOrUpcoming(long now) {
+        List<Event> events = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null,
+                "deleted_at = 0 AND ((kind = 'point' AND completed = 0 AND start_at > ?) OR "
+                        + "(kind = 'range' AND completed = 0 AND end_at > ?) OR "
+                        + "(kind = 'quick' AND completed = 0))",
+                new String[]{String.valueOf(now), String.valueOf(now)},
+                null, null, "start_at ASC, id ASC")) {
+            while (cursor.moveToNext()) {
+                events.add(read(cursor));
+            }
+        }
+        return events;
+    }
+
+    public void finishExpiredQuick(long now) {
+        List<Long> ids = new ArrayList<>();
+        List<Long> ends = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, new String[]{"id", "end_at"},
+                "kind = 'quick' AND completed = 0 AND deleted_at = 0 AND end_at > start_at AND end_at <= ?",
+                new String[]{String.valueOf(now)}, null, null, "end_at ASC, id ASC")) {
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0));
+                ends.add(cursor.getLong(1));
+            }
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            finishTimedEarly(ids.get(i), ends.get(i));
+        }
+    }
+
+    public Event getActiveQuick() {
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE, null,
+                "kind = 'quick' AND completed = 0 AND deleted_at = 0",
+                null, null, null, "start_at DESC, id DESC", "1")) {
+            if (cursor.moveToFirst()) {
+                return read(cursor);
+            }
+        }
+        return null;
+    }
+
+    // ---------- common templates ----------
+
+    public List<CommonTemplate> getTemplates() {
+        List<CommonTemplate> list = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_TEMPLATES, null, null, null, null, null, "id DESC")) {
+            while (cursor.moveToNext()) {
+                CommonTemplate t = new CommonTemplate();
+                t.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+                t.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
+                t.taskType = cursor.getString(cursor.getColumnIndexOrThrow("task_type"));
+                t.planMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("plan_minutes"));
+                list.add(t);
+            }
+        }
+        return list;
+    }
+
+    public long insertTemplate(CommonTemplate template) {
+        ContentValues values = new ContentValues();
+        values.put("title", template.title);
+        values.put("task_type", template.taskType);
+        values.put("plan_minutes", template.planMinutes);
+        long id = getWritableDatabase().insertOrThrow(TABLE_TEMPLATES, null, values);
+        template.id = id;
+        return id;
+    }
+
+    public void deleteTemplate(long id) {
+        getWritableDatabase().delete(TABLE_TEMPLATES, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    // ---------- goals ----------
+
+    public List<Goal> getGoals() {
+        List<Goal> list = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_GOALS, null, null, null, null, null,
+                "CASE WHEN target_date = '' THEN 1 ELSE 0 END ASC, "
+                        + "CASE WHEN target_date != '' THEN target_date ELSE '' END ASC, "
+                        + "created_at DESC, id DESC")) {
+            while (cursor.moveToNext()) {
+                list.add(readGoal(cursor));
+            }
+        }
+        return list;
+    }
+
+    public Goal getGoal(long id) {
+        try (Cursor cursor = getReadableDatabase().query(
+                TABLE_GOALS, null, "id = ?", new String[]{String.valueOf(id)},
+                null, null, null)) {
+            if (cursor.moveToFirst()) {
+                return readGoal(cursor);
+            }
+        }
+        return null;
+    }
+
+    public long insertGoal(Goal goal) {
+        ContentValues values = new ContentValues();
+        values.put("title", goal.title);
+        values.put("target_date", goal.targetDate == null ? "" : goal.targetDate);
+        values.put("created_at", goal.createdAt > 0 ? goal.createdAt : System.currentTimeMillis());
+        values.put("last_notified_date", goal.lastNotifiedDate == null ? "" : goal.lastNotifiedDate);
+        long id = getWritableDatabase().insertOrThrow(TABLE_GOALS, null, values);
+        goal.id = id;
+        return id;
+    }
+
+    public void updateGoal(Goal goal) {
+        ContentValues values = new ContentValues();
+        values.put("title", goal.title);
+        values.put("target_date", goal.targetDate == null ? "" : goal.targetDate);
+        values.put("last_notified_date", goal.lastNotifiedDate == null ? "" : goal.lastNotifiedDate);
+        getWritableDatabase().update(TABLE_GOALS, values, "id = ?",
+                new String[]{String.valueOf(goal.id)});
+    }
+
+    public void markGoalNotified(long id, String targetDate) {
+        ContentValues values = new ContentValues();
+        values.put("last_notified_date", targetDate == null ? "" : targetDate);
+        getWritableDatabase().update(TABLE_GOALS, values, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    public void deleteGoal(long id) {
+        getWritableDatabase().delete(TABLE_GOALS, "id = ?", new String[]{String.valueOf(id)});
+    }
+
+    private Goal readGoal(Cursor cursor) {
+        Goal goal = new Goal();
+        goal.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+        goal.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
+        String date = cursor.getString(cursor.getColumnIndexOrThrow("target_date"));
+        goal.targetDate = date == null ? "" : date;
+        goal.createdAt = cursor.getLong(cursor.getColumnIndexOrThrow("created_at"));
+        String notified = cursor.getString(cursor.getColumnIndexOrThrow("last_notified_date"));
+        goal.lastNotifiedDate = notified == null ? "" : notified;
+        return goal;
+    }
+
+    private Event read(Cursor cursor) {
+        Event event = new Event();
+        event.id = cursor.getLong(cursor.getColumnIndexOrThrow("id"));
+        event.title = cursor.getString(cursor.getColumnIndexOrThrow("title"));
+        event.note = cursor.getString(cursor.getColumnIndexOrThrow("note"));
+        event.date = cursor.getString(cursor.getColumnIndexOrThrow("date"));
+        event.startAt = cursor.getLong(cursor.getColumnIndexOrThrow("start_at"));
+        event.endAt = cursor.getLong(cursor.getColumnIndexOrThrow("end_at"));
+        event.remind = cursor.getInt(cursor.getColumnIndexOrThrow("remind")) != 0;
+        event.leadMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("lead_minutes"));
+        event.completed = cursor.getInt(cursor.getColumnIndexOrThrow("completed")) != 0;
+        event.reminded = cursor.getInt(cursor.getColumnIndexOrThrow("reminded")) != 0;
+        event.kind = cursor.getString(cursor.getColumnIndexOrThrow("kind"));
+        event.taskType = cursor.getString(cursor.getColumnIndexOrThrow("task_type"));
+        event.plannedStudyMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("planned_study_minutes"));
+        event.actualStudyMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("actual_study_minutes"));
+        event.reviewed = cursor.getInt(cursor.getColumnIndexOrThrow("reviewed")) != 0;
+        event.bad = cursor.getInt(cursor.getColumnIndexOrThrow("bad")) != 0;
+        event.templateId = cursor.getLong(cursor.getColumnIndexOrThrow("template_id"));
+        event.endSoundUri = cursor.getString(cursor.getColumnIndexOrThrow("end_sound_uri"));
+        event.checkYes = cursor.getInt(cursor.getColumnIndexOrThrow("check_yes"));
+        event.checkNo = cursor.getInt(cursor.getColumnIndexOrThrow("check_no"));
+        event.check1At = cursor.getLong(cursor.getColumnIndexOrThrow("check1_at"));
+        event.check2At = cursor.getLong(cursor.getColumnIndexOrThrow("check2_at"));
+        event.actualDoingMinutes = cursor.getInt(cursor.getColumnIndexOrThrow("actual_doing_minutes"));
+        event.breakSeconds = cursor.getLong(cursor.getColumnIndexOrThrow("break_seconds"));
+        event.breakStartedAt = cursor.getLong(cursor.getColumnIndexOrThrow("break_started_at"));
+        event.deletedAt = cursor.getLong(cursor.getColumnIndexOrThrow("deleted_at"));
+        event.sourceType = cursor.getString(cursor.getColumnIndexOrThrow("source_type"));
+        event.sourceId = cursor.getLong(cursor.getColumnIndexOrThrow("source_id"));
+        event.interrupted = cursor.getInt(cursor.getColumnIndexOrThrow("interrupted")) != 0;
+        event.interruptStartedAt = cursor.getLong(cursor.getColumnIndexOrThrow("interrupt_started_at"));
+        event.interruptAccumulatedMs = cursor.getLong(cursor.getColumnIndexOrThrow("interrupt_accumulated_ms"));
+        event.interruptResolved = cursor.getInt(cursor.getColumnIndexOrThrow("interrupt_resolved")) != 0;
+        event.interruptKind = cursor.getString(cursor.getColumnIndexOrThrow("interrupt_kind"));
+        event.timerMode = cursor.getInt(cursor.getColumnIndexOrThrow("timer_mode")) != 0;
+        event.timerActive = cursor.getInt(cursor.getColumnIndexOrThrow("timer_active")) != 0;
+        event.timerStartedAt = cursor.getLong(cursor.getColumnIndexOrThrow("timer_started_at"));
+        event.timerAccumulatedMs = cursor.getLong(cursor.getColumnIndexOrThrow("timer_accumulated_ms"));
+        event.studyStartedAt = cursor.getLong(cursor.getColumnIndexOrThrow("study_started_at"));
+        return event;
+    }
+}

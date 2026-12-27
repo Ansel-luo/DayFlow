@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#F7F3EA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#2B2A30</color>
+    <color name="ink_soft">#6A655C</color>
+    <color name="ink_mute">#9A9488</color>
+    <color name="line">#E7DFD2</color>
+    <color name="primary">#2F6F5E</color>
+    <color name="primary_dark">#1F4D3F</color>
+    <color name="primary_soft">#E6F2ED</color>
+    <color name="amber">#F59E0B</color>
+    <color name="amber_dark">#B45309</color>
+    <color name="amber_soft">#FFF7E6</color>
+    <color name="green">#10B981</color>
+    <color name="red">#EF4444</color>
+    <color name="white">#FFFFFF</color>
+    <color name="white_70">#B3FFFFFF</color>
+    <color name="white_16">#29FFFFFF</color>
+    <color name="white_12">#1FFFFFFF</color>
+    <color name="transparent">#00000000</color>
+    <color name="chip_bg">#F3EEE5</color>
+    <color name="card_done">#F2ECE2</color>
+    <color name="card_bad">#FFF5F5</color>
+    <color name="red_dark">#DC2626</color>
+    <color name="red_soft">#FEE2E2</color>
+    <color name="goal_text">#4A2E00</color>
+    <color name="goal_soft">#7A4A00</color>
+    <color name="tab_bg">#F2ECE2</color>
+    <color name="green_soft">#E8F8F1</color>
+</resources>
