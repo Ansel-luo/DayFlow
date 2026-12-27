@@ -74,7 +74,8 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     private void handleStart(Context context, Event event, NotificationManager manager) {
-        if (event.completed) {
+        if (event.completed || event.timerActive || (Event.KIND_RANGE.equals(event.kind)
+                && event.endAt <= System.currentTimeMillis())) {
             return;
         }
         boolean point = Event.KIND_POINT.equals(event.kind);
@@ -94,12 +95,13 @@ public class ReminderReceiver extends BroadcastReceiver {
         String prefix = point ? "定时闹钟 " : "开始 ";
         String big = prefix + range + (note.isEmpty() ? "" : "\n" + note);
 
-        Intent open = new Intent(context, PagerHostActivity.class)
-                .putExtra(PagerHostActivity.EXTRA_PAGE, PageNav.PAGE_MAIN)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(MainActivity.EXTRA_DATE, event.date);
+        boolean alarm = point || event.leadMinutes == 0;
+        Intent open = alarm ? PointAlarmActivity.intent(context, event, false)
+                : new Intent(context, PagerHostActivity.class)
+                        .putExtra(PagerHostActivity.EXTRA_PAGE, PageNav.PAGE_MAIN)
+                        .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(PagerHostActivity.EXTRA_DATE, event.date);
         PendingIntent openPending = PendingIntent.getActivity(
                 context, (int) ((event.id * 20L + 6L) & 0x7FFFFFFFL), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -115,7 +117,21 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(openPending);
+        if (alarm) {
+            builder.setFullScreenIntent(openPending, true);
+        }
         manager.notify(notificationId(event.id, 1), builder.build());
+        if (alarm) {
+            launchAlarm(context, open);
+        }
+    }
+
+    private void launchAlarm(Context context, Intent open) {
+        try {
+            context.startActivity(open);
+        } catch (RuntimeException denied) {
+            // 系统限制直接启动时，仍可从全屏通知或横幅进入。
+        }
     }
 
     private void sendQuickFinishedNotification(Context context, NotificationManager manager, Event event) {
@@ -156,19 +172,29 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (event.completed) {
             return;
         }
+        Intent open = new Intent(context, StartGateActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(StartGateActivity.EXTRA_EVENT_ID, event.id);
+        DndScheduler.sync(context);
         StartGateService.setSoundEnabled(event.remind);
         try {
             StartGateService.startForce(context, event.id);
-        } catch (Exception ignored) {
+        } catch (RuntimeException denied) {
+            PendingIntent pending = PendingIntent.getActivity(context, notificationId(event.id, 1), open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String channel = event.remind ? DayFlowApp.CHANNEL_START : DayFlowApp.CHANNEL_FORCE_REVIEW;
+            context.getSystemService(NotificationManager.class).notify(notificationId(event.id, 1),
+                    new Notification.Builder(context, channel)
+                            .setSmallIcon(R.drawable.ic_notification)
+                            .setCategory(Notification.CATEGORY_ALARM)
+                            .setContentTitle(event.title)
+                            .setContentText("学习时间到了，请确认开始")
+                            .setAutoCancel(true)
+                            .setContentIntent(pending)
+                            .setFullScreenIntent(pending, true).build());
         }
-        try {
-            context.startActivity(new Intent(context, StartGateActivity.class)
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(StartGateActivity.EXTRA_EVENT_ID, event.id));
-        } catch (Exception ignored) {
-        }
+        launchAlarm(context, open);
     }
 
     private void handleStudyTimerStart(Context context, Event event, NotificationManager manager) {
@@ -176,8 +202,13 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
         EventDb db = EventDb.get(context);
-        if (!event.timerActive) {
-            db.startStudyTimer(event.id, System.currentTimeMillis());
+        event = db.startPointTimer(event.id, System.currentTimeMillis());
+        if (event == null) {
+            return;
+        }
+        StudyTimerActivity.showTimerNotification(context, event);
+        if (!event.remind) {
+            return;
         }
         Intent open = new Intent(context, StudyTimerActivity.class)
                 .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
@@ -190,9 +221,9 @@ public class ReminderReceiver extends BroadcastReceiver {
         Notification.Builder builder = new Notification.Builder(context, DayFlowApp.CHANNEL_START)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("计时闹钟 · " + event.title)
-                .setContentText("到点了，点击开始计时")
+                .setContentText("计时已开始，点击查看")
                 .setStyle(new Notification.BigTextStyle().bigText(
-                        "「" + event.title + "」到点了。点击进入计时闹钟，开始后可暂停，手动结束后填写实际学习时间。"))
+                        "「" + event.title + "」已开始计时。点击可暂停或结束并填写认真学习时间。"))
                 .setColor(context.getColor(R.color.primary))
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setPriority(Notification.PRIORITY_HIGH)
@@ -201,15 +232,16 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setContentIntent(openPending)
                 .setFullScreenIntent(openPending, true);
         manager.notify(notificationId(event.id, 1), builder.build());
-        try {
-            context.startActivity(open);
-        } catch (Exception ignored) {
-        }
+        launchAlarm(context, open);
     }
 
     private void handleEnd(Context context, Event event, NotificationManager manager) {
         EventDb db = EventDb.get(context);
         long now = System.currentTimeMillis();
+        if (event.endAt > now || (event.completed && event.reviewed
+                && Event.TYPE_STUDY.equals(event.taskType))) {
+            return;
+        }
         if (Event.KIND_QUICK.equals(event.kind)) {
             db.stopExpiredBreaks(now);
             db.finishTimedEarly(event.id, now);
@@ -220,7 +252,9 @@ public class ReminderReceiver extends BroadcastReceiver {
             if (manager != null) {
                 manager.cancel(notificationId(event.id, 8));
             }
-            if (finished != null) {
+            if (finished != null && Event.TYPE_STUDY.equals(finished.taskType)) {
+                requestReview(context, finished);
+            } else if (finished != null) {
                 sendQuickFinishedNotification(context, manager, finished);
             }
             return;
@@ -252,19 +286,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             // 到了结束时间还在开始确认页/抽查页的，先把它们停掉，让强制复盘接管。
             StartGateService.stop(context);
             CheckinService.stop(context);
-            boolean serviceStarted = false;
-            try {
-                AlarmSoundService.startForce(context, event.id);
-                serviceStarted = true;
-            } catch (Exception ignored) {
-            }
-            if (!serviceStarted) {
-                postForceReviewFallback(context, event);
-            }
-            try {
-                context.startActivity(AlarmSoundService.reviewIntent(context, event.id));
-            } catch (Exception ignored) {
-            }
+            requestReview(context, event);
             return;
         }
 
@@ -311,12 +333,31 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setAutoCancel(true)
                 .setContentIntent(targetPending);
 
+        Intent alarm = PointAlarmActivity.intent(context, event, true);
         if (!study) {
+            PendingIntent fullScreen = PendingIntent.getActivity(context, notificationId(event.id, 5),
+                    alarm, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            builder.setFullScreenIntent(fullScreen, true);
             builder.addAction(0, "填写实际用时", targetPending);
         }
         PendingIntent dismiss = dismissIntent(context, event.id, notifId);
         builder.addAction(0, "知道了", dismiss);
         manager.notify(notifId, builder.build());
+        if (!study) {
+            launchAlarm(context, alarm);
+        }
+    }
+
+    private void requestReview(Context context, Event event) {
+        try {
+            AlarmSoundService.startForce(context, event.id);
+        } catch (RuntimeException denied) {
+            postForceReviewFallback(context, event);
+        }
+        try {
+            context.startActivity(AlarmSoundService.reviewIntent(context, event.id));
+        } catch (Exception ignored) {
+        }
     }
 
     private void postForceReviewFallback(Context context, Event event) {

@@ -113,6 +113,10 @@ public class PagerHostActivity extends ActivityGroup {
     private void selectPageInternal(int page) {
         currentPage = page;
         updateTabs(page);
+        LocalActivityManager manager = getLocalActivityManager();
+        if (page == PAGE_LEFT && manager.getActivity("left") instanceof UnplannedActivity) {
+            ((UnplannedActivity) manager.getActivity("left")).load();
+        }
     }
 
     private void updateTabs(int page) {
@@ -134,6 +138,18 @@ public class PagerHostActivity extends ActivityGroup {
         LocalActivityManager manager = getLocalActivityManager();
         if (manager != null && manager.getActivity("main") instanceof MainActivity) {
             ((MainActivity) manager.getActivity("main")).openDate(date);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // 意外退出或进程重建后仍需补完已结束的学习计时。
+        long pending = EventDb.get(this).pendingTimerReview();
+        if (pending > 0) {
+            startActivity(new Intent(this, ReviewActivity.class)
+                    .putExtra(ReviewActivity.EXTRA_EVENT_ID, pending)
+                    .putExtra(ReviewActivity.EXTRA_FORCE, AlarmSoundService.ACTIVE_EVENT_ID == pending));
         }
     }
 

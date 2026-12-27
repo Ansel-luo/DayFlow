@@ -29,10 +29,9 @@ public class SettingsActivity extends PageActivity {
     private SeekBar seekAlpha;
     private View btnRemoveWallpaper;
 
+    private Switch switchResident;
     private Switch switchAutoDnd;
     private TextView tvDndPermission;
-    private TextView tvDndStart;
-    private TextView tvDndEnd;
     private boolean updatingDndUi;
     private Switch switchNightPlan;
     private TextView tvNightPlanTime;
@@ -48,10 +47,21 @@ public class SettingsActivity extends PageActivity {
         seekAlpha = findViewById(R.id.seekAlpha);
         btnRemoveWallpaper = findViewById(R.id.btnRemoveWallpaper);
 
+        switchResident = findViewById(R.id.switchResident);
+        switchResident.setChecked(ScheduleService.enabled(this));
+        switchResident.setOnCheckedChangeListener((button, enabled) -> {
+            if (enabled == ScheduleService.enabled(this)) {
+                return;
+            }
+            ScheduleService.setEnabled(this, enabled);
+            if (!ScheduleService.sync(this)) {
+                ScheduleService.setEnabled(this, false);
+                switchResident.setChecked(false);
+                Toast.makeText(this, "请允许通知并检查系统的后台运行限制", Toast.LENGTH_LONG).show();
+            }
+        });
         switchAutoDnd = findViewById(R.id.switchAutoDnd);
         tvDndPermission = findViewById(R.id.tvDndPermission);
-        tvDndStart = findViewById(R.id.tvDndStart);
-        tvDndEnd = findViewById(R.id.tvDndEnd);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         findViewById(R.id.btnPickWallpaper).setOnClickListener(v -> pickWallpaper());
@@ -68,8 +78,10 @@ public class SettingsActivity extends PageActivity {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 updateAlphaLabel(progress);
-                WallpaperSettings.setAlpha(SettingsActivity.this, progress);
-                ivPreview.setAlpha(progress / 100f);
+                if (fromUser) {
+                    WallpaperSettings.previewAlpha(progress);
+                    WallpaperSettings.setAlpha(SettingsActivity.this, progress);
+                }
             }
 
             @Override
@@ -99,8 +111,6 @@ public class SettingsActivity extends PageActivity {
             DndScheduler.sync(this);
             updateDndUi();
         });
-        findViewById(R.id.rowDndStart).setOnClickListener(v -> pickDndStart());
-        findViewById(R.id.rowDndEnd).setOnClickListener(v -> pickDndEnd());
         updateDndUi();
 
         switchNightPlan = findViewById(R.id.switchNightPlan);
@@ -125,10 +135,12 @@ public class SettingsActivity extends PageActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        updateDndUi();
-        if (DndScheduler.isEnabled(this)) {
-            DndScheduler.sync(this);
+        switchResident.setChecked(ScheduleService.enabled(this));
+        if (switchResident.isChecked()) {
+            ScheduleService.sync(this);
         }
+        updateDndUi();
+        DndScheduler.sync(this);
         updateNightPlanUi();
         NightPlanScheduler.sync(this);
     }
@@ -147,7 +159,7 @@ public class SettingsActivity extends PageActivity {
     }
 
     private void updateAlphaLabel(int alpha) {
-        tvAlphaLabel.setText("壁纸透明度：" + alpha + "%");
+        tvAlphaLabel.setText("壁纸不透明度  " + alpha + "%");
     }
 
     private void pickWallpaper() {
@@ -192,21 +204,10 @@ public class SettingsActivity extends PageActivity {
     private void updatePreview() {
         String uriString = WallpaperSettings.getUri(this);
         boolean hasWallpaper = uriString != null && !uriString.trim().isEmpty();
-        if (hasWallpaper) {
-            try {
-                ivPreview.setImageURI(Uri.parse(uriString));
-                ivPreview.setVisibility(View.VISIBLE);
-                ivPreview.setAlpha(WallpaperSettings.getAlpha(this) / 100f);
-                tvEmpty.setVisibility(View.GONE);
-                btnRemoveWallpaper.setVisibility(View.VISIBLE);
-                return;
-            } catch (Exception ignored) {
-            }
-        }
-        ivPreview.setImageDrawable(null);
-        ivPreview.setVisibility(View.GONE);
-        tvEmpty.setVisibility(View.VISIBLE);
-        btnRemoveWallpaper.setVisibility(View.GONE);
+        WallpaperSettings.bind(ivPreview);
+        ivPreview.setVisibility(hasWallpaper ? View.VISIBLE : View.GONE);
+        tvEmpty.setVisibility(hasWallpaper ? View.GONE : View.VISIBLE);
+        btnRemoveWallpaper.setVisibility(hasWallpaper ? View.VISIBLE : View.GONE);
     }
 
     private void updateDndUi() {
@@ -216,34 +217,10 @@ public class SettingsActivity extends PageActivity {
         boolean hasAccess = DndScheduler.hasAccess(this);
         tvDndPermission.setText(hasAccess ? "免打扰权限：已授权" : "免打扰权限：未授予，点此授权");
         tvDndPermission.setTextColor(getColor(hasAccess ? R.color.green : R.color.primary));
-        tvDndStart.setText(timeText(DndScheduler.getStartMinutes(this)));
-        tvDndEnd.setText(timeText(DndScheduler.getEndMinutes(this)));
     }
 
     private String timeText(int minutes) {
         return String.format(Locale.CHINA, "%02d:%02d", minutes / 60, minutes % 60);
-    }
-
-    private void pickDndStart() {
-        int current = DndScheduler.getStartMinutes(this);
-        new TimePickerDialog(this, (view, hour, minute) -> {
-            DndScheduler.setTimes(this, hour * 60 + minute, DndScheduler.getEndMinutes(this));
-            if (DndScheduler.isEnabled(this)) {
-                DndScheduler.sync(this);
-            }
-            updateDndUi();
-        }, current / 60, current % 60, true).show();
-    }
-
-    private void pickDndEnd() {
-        int current = DndScheduler.getEndMinutes(this);
-        new TimePickerDialog(this, (view, hour, minute) -> {
-            DndScheduler.setTimes(this, DndScheduler.getStartMinutes(this), hour * 60 + minute);
-            if (DndScheduler.isEnabled(this)) {
-                DndScheduler.sync(this);
-            }
-            updateDndUi();
-        }, current / 60, current % 60, true).show();
     }
 
     private void openDndAccessSettings() {

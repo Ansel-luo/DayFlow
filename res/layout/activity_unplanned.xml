@@ -39,7 +39,7 @@
             android:layout_marginStart="12dp"
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
-            android:text="未计划任务"
+            android:text="待办与未计划"
             android:textColor="@color/ink"
             android:textSize="18sp" />
 
@@ -114,7 +114,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:lineSpacingExtra="2dp"
-                android:text="这里放还没安排时间的「未计划任务」和带截止日期的「待办日程」。点「安排」进入日程页；右滑任一任务可标记为已计划并移入回收站。"
+                android:text="这里放还没安排时间的「未计划任务」和带截止日期的「待办日程」。点「安排」带入日程，右滑移入回收站。"
                 android:textColor="@color/ink_mute"
                 android:textSize="12sp" />
 

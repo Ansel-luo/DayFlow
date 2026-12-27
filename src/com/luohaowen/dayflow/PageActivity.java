@@ -24,6 +24,10 @@ public abstract class PageActivity extends Activity {
         super.onCreate(savedInstanceState);
     }
 
+    protected boolean isTaskPicker() {
+        return getIntent().getBooleanExtra(UnplannedActivity.EXTRA_PICK, false);
+    }
+
     protected boolean isHostedPage() {
         return getIntent() != null
                 && getIntent().getBooleanExtra(EXTRA_HOSTED, false);
@@ -32,13 +36,13 @@ public abstract class PageActivity extends Activity {
     @Override
     public void setContentView(int layoutResID) {
         super.setContentView(layoutResID);
-        if (isHostedPage()) {
+        if (isHostedPage() || isTaskPicker()) {
             View navTab = findViewById(R.id.navLeft);
             if (navTab != null && navTab.getParent() instanceof View) {
                 ((View) navTab.getParent()).setVisibility(View.GONE);
             }
             View back = findViewById(R.id.btnBack);
-            if (back != null) {
+            if (back != null && isHostedPage()) {
                 back.setVisibility(View.GONE);
             }
             return;
@@ -48,7 +52,7 @@ public abstract class PageActivity extends Activity {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (isHostedPage()) {
+        if (isHostedPage() || isTaskPicker()) {
             return super.dispatchTouchEvent(ev);
         }
         int action = ev.getActionMasked();
@@ -145,7 +149,7 @@ public abstract class PageActivity extends Activity {
         view.getLocationOnScreen(location);
         boolean inside = rawX >= location[0] && rawX <= location[0] + view.getWidth()
                 && rawY >= location[1] && rawY <= location[1] + view.getHeight();
-        if (view instanceof SwipeableCard) {
+        if (view instanceof SwipeableCard || view instanceof android.widget.SeekBar) {
             return inside;
         }
         if (inside && view instanceof ViewGroup) {

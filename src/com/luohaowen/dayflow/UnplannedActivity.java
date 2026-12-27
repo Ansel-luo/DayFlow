@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 public class UnplannedActivity extends PageActivity {
+    static final String EXTRA_PICK = "pick_task";
+
     @Override
     public int pageIndex() {
         return PageNav.PAGE_LEFT;
@@ -75,7 +77,7 @@ public class UnplannedActivity extends PageActivity {
         load();
     }
 
-    private void load() {
+    void load() {
         List<UnplannedTask> tasks = db.getUnplannedTasks();
         List<Todo> todos = db.getTodos();
         tvCount.setText("未计划 " + tasks.size() + " · 待办 " + todos.size());
@@ -107,7 +109,13 @@ public class UnplannedActivity extends PageActivity {
             } catch (Exception ignored) {
             }
             ((TextView) row.findViewById(R.id.tvTodoRowDue)).setText(dueText);
-            row.setOnClickListener(v -> openTodoEditor(todo));
+            row.setOnClickListener(v -> {
+                if (isTaskPicker()) {
+                    openScheduleTodo(todo);
+                } else {
+                    openTodoEditor(todo);
+                }
+            });
             row.findViewById(R.id.btnScheduleTodo).setOnClickListener(v -> openScheduleTodo(todo));
             row.setSwipeListener(new SwipeableCard.Listener() {
                 @Override
@@ -167,6 +175,13 @@ public class UnplannedActivity extends PageActivity {
     }
 
     private void openSchedule(UnplannedTask task) {
+        if (isTaskPicker()) {
+            setResult(RESULT_OK, new Intent()
+                    .putExtra(EditActivity.EXTRA_UNPLANNED_ID, task.id)
+                    .putExtra(EditActivity.EXTRA_PREFILL_TITLE, task.title));
+            finish();
+            return;
+        }
         Intent intent = new Intent(this, EditActivity.class);
         intent.putExtra(EditActivity.EXTRA_DATE, LocalDate.now().toString());
         intent.putExtra(EditActivity.EXTRA_UNPLANNED_ID, task.id);
@@ -175,6 +190,13 @@ public class UnplannedActivity extends PageActivity {
     }
 
     private void openScheduleTodo(Todo todo) {
+        if (isTaskPicker()) {
+            setResult(RESULT_OK, new Intent()
+                    .putExtra(EditActivity.EXTRA_TODO_ID, todo.id)
+                    .putExtra(EditActivity.EXTRA_PREFILL_TITLE, todo.title));
+            finish();
+            return;
+        }
         Intent intent = new Intent(this, EditActivity.class);
         intent.putExtra(EditActivity.EXTRA_DATE, LocalDate.now().toString());
         intent.putExtra(EditActivity.EXTRA_TODO_ID, todo.id);

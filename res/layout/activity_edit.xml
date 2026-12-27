@@ -71,6 +71,22 @@
             android:paddingBottom="28dp">
 
             <TextView
+                android:id="@+id/btnPickTask"
+                android:stateListAnimator="@animator/action_press"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_button_primary"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?android:attr/selectableItemBackground"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="从待办 / 未计划中选择"
+                android:textColor="@color/white"
+                android:textSize="16sp" />
+
+            <TextView
                 style="@style/FieldLabel"
                 android:text="@string/label_title" />
 
@@ -103,6 +119,7 @@
 
                 <TextView
                     android:id="@+id/btnCommon"
+                    android:stateListAnimator="@animator/action_press"
                     android:layout_width="wrap_content"
                     android:layout_height="54dp"
                     android:layout_marginStart="8dp"
@@ -115,7 +132,7 @@
                     android:minWidth="78dp"
                     android:paddingStart="14dp"
                     android:paddingEnd="14dp"
-                    android:text="常用 ▾"
+                    android:text="常用任务"
                     android:textColor="@color/primary_dark"
                     android:textSize="15sp" />
             </LinearLayout>
