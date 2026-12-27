@@ -1,0 +1,16 @@
+# 本地构建产物
+build/
+dist/
+keystore/
+
+# 本地测试素材/录屏/截图
+docs/test-videos/
+docs/*.png
+*.apk
+
+# 编辑器/系统文件
+.idea/
+.vscode/
+*.iml
+Thumbs.db
+.DS_Store
