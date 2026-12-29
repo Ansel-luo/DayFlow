@@ -17,7 +17,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class ReviewActivity extends Activity {
+public class ReviewActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
     public static final String EXTRA_FORCE = "force";
     public static volatile boolean isVisible = false;
@@ -61,7 +61,7 @@ public class ReviewActivity extends Activity {
         force = getIntent().getBooleanExtra(EXTRA_FORCE, false);
         db.stopExpiredBreaks(System.currentTimeMillis());
         event = db.getById(eventId);
-        if (event == null) {
+        if (event == null || (force && event.reviewed)) {
             finish();
             return;
         }
@@ -85,11 +85,6 @@ public class ReviewActivity extends Activity {
             }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             applyImmersive();
-        } else {
-            window.setStatusBarColor(getColor(R.color.bg));
-            window.setNavigationBarColor(getColor(R.color.bg));
-            window.getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
     }
 
@@ -135,8 +130,12 @@ public class ReviewActivity extends Activity {
         TextView tvCheck = findViewById(R.id.tvCheckSummary);
         TextView tvQuestion = findViewById(R.id.tvQuestion);
 
+        int original = StudyStats.originalMinutes(event);
+        tvPlan.setText(original > 0 ? "原计划 " + TimeUtils.timeText(event.planStartAt) + " – "
+                    + TimeUtils.timeText(event.planEndAt) + " · " + TimeUtils.minutesText(original)
+                : event.planKind.isEmpty() ? "旧版记录 · 原计划未知"
+                : study ? "无固定时长 · 只统计认真学习占比" : "无固定计划时长");
         if (study) {
-            tvPlan.setText("计划学习：" + TimeUtils.minutesText(event.plannedStudyMinutes));
             if (event.checkYes + event.checkNo > 0) {
                 tvCheck.setText("随机抽查：在认真学习 " + event.checkYes + " 次 · 没认真 " + event.checkNo + " 次");
             } else {
@@ -148,15 +147,19 @@ public class ReviewActivity extends Activity {
                     ? "未填写完成前，闹钟会持续响铃并自动调大音量，也不能离开本页面。"
                     : "可以随时回来调整；休息时间会自动从认真学习上限里扣除。");
             boolean neverStarted = event.studyStartedAt <= 0;
-            boolean lockedZero = neverStarted && !event.reviewed && (force || event.completed);
+            boolean lockedZero = neverStarted && (Event.KIND_RANGE.equals(event.planKind)
+                    || (!event.reviewed && (force || event.completed)));
             btnSaveReview.setText(force ? "保存并停止闹钟" : "保存认真学习时间");
             if (lockedZero) {
                 etMinutes.setEnabled(false);
                 etMinutes.setText("0");
                 etMinutes.setTextColor(getColor(R.color.ink_mute));
                 minuteAdjustRow.setVisibility(View.GONE);
-                tvQuestion.setText("没有确认开始学习，本次认真学习只能记为 0 分钟");
-                tvReviewHint.setText("本次没有点「确认开始」。结束闹钟已经响过，这里只能保存 0 分钟，不能填写其他数字。");
+                tvQuestion.setText(event.completed ? "没有确认开始学习，本次认真学习只能记为 0 分钟"
+                        : "确认开始并结束学习后，再填写认真学习时间");
+                tvReviewHint.setText(event.completed ? "未开始的学习任务只能记录 0 分钟。"
+                        : "尚未开始计时，原计划仍会保留。");
+                if (!event.completed && !force) btnSaveReview.setVisibility(View.GONE);
                 btnSaveReview.setText(force ? "保存 0 分钟并停止闹钟" : "保存 0 分钟");
             } else {
                 etMinutes.setEnabled(true);
@@ -180,8 +183,6 @@ public class ReviewActivity extends Activity {
                 }
             }
         } else {
-            tvPlan.setText("计划时长：" + TimeUtils.minutesText(
-                    TimeUtils.minutesBetween(event.startAt, event.endAt)));
             tvCheck.setVisibility(View.GONE);
             tvQuestion.setText("这件事实际做了多少分钟？");
             tvReviewHint.setText("这里只记录实际做了多久，不计入学习时长和认真学习占比。");
@@ -295,15 +296,20 @@ public class ReviewActivity extends Activity {
     private void updateRatioPreview() {
         String text = etMinutes.getText().toString().trim();
         if (text.isEmpty()) {
-            tvRatioPreview.setText(study ? "认真学习占比：--" : "实际用时：--");
+            tvRatioPreview.setText(study ? "计划完成率 --   认真学习占比 --" : "实际用时：--");
             return;
         }
         int minutes = currentMinutes();
         if (study) {
-            int effective = TimeUtils.reviewLimit(event, System.currentTimeMillis());
-            tvRatioPreview.setText("认真学习 " + minutes + " 分钟 · 占比 "
-                    + TimeUtils.ratioText(minutes, effective)
-                    + "（上限 " + TimeUtils.minutesText(effective) + "）");
+            long now = System.currentTimeMillis();
+            int effective = TimeUtils.reviewLimit(event, now);
+            if (minutes > effective) {
+                tvRatioPreview.setText("已超过认真学习上限 " + TimeUtils.minutesText(effective));
+                return;
+            }
+            int original = StudyStats.originalMinutes(event);
+            tvRatioPreview.setText("计划完成率 " + TimeUtils.ratioText(Math.min(minutes, original), original)
+                    + "   认真学习占比 " + StudyStats.focusRatio(event, minutes, now));
         } else {
             tvRatioPreview.setText("实际用时 " + TimeUtils.minutesText(minutes) + "（不计入学习统计）");
         }
@@ -354,7 +360,8 @@ public class ReviewActivity extends Activity {
                 updateRatioPreview();
                 return;
             }
-            boolean clearBad = !latest.bad || minutes > 0;
+            // 左滑退回后仍须结算本次计时，填写部分用时不会再次移除待办。
+            boolean clearBad = !latest.bad || (latest.reviewed && minutes > 0);
             db.updateStudyReview(eventId, minutes, clearBad);
             if (clearBad) {
                 db.consumeSource(latest);
@@ -394,20 +401,23 @@ public class ReviewActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 锁屏全屏通知、直接唤起和首页补复盘可能同时到达，只结算一次。
+        Event latest = db.getById(eventId);
+        if (latest == null || (requiresReview() && latest.reviewed)) {
+            finish();
+            return;
+        }
+        event = latest;
         isVisible = true;
         if (force) {
             applyImmersive();
             ensureForceAlarmRunning();
             cancelForceBanners();
         } else {
-            Event latest = db.getById(eventId);
-            if (latest != null) {
-                event = latest;
-                study = Event.TYPE_STUDY.equals(event.taskType) && !Event.KIND_POINT.equals(event.kind);
-                updateBreakUi();
-                updateRatioPreview();
-                updateInterruptButton();
-            }
+            study = StudyStats.isStudy(event);
+            updateBreakUi();
+            updateRatioPreview();
+            updateInterruptButton();
         }
     }
 

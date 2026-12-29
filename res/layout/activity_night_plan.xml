@@ -20,12 +20,14 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
-            android:text="安排明天计划"
+            android:id="@+id/tvNightTitle"
+            android:text="复盘今天"
             android:textColor="@color/ink"
             android:textSize="22sp" />
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/nightScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -43,6 +45,7 @@
 
             <TextView
                 android:id="@+id/tvNightDate"
+                android:layout_marginBottom="12dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/ink_soft"
@@ -66,46 +69,74 @@
                 android:layout_marginTop="8dp"
                 android:orientation="vertical" />
 
-            <TextView
-                android:id="@+id/tvNightPlanHeader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="明天的计划"
-                android:textColor="@color/ink"
-                android:textSize="16sp" />
+            <include layout="@layout/view_day_review" />
 
             <LinearLayout
-                android:id="@+id/nightPlanContainer"
+                android:id="@+id/tomorrowStep"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="vertical" />
+                android:orientation="vertical"
+                android:visibility="gone">
 
-            <TextView
-                android:id="@+id/btnNightAdd"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_button_outline_strong"
-                android:clickable="true"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:text="＋ 新建明天日程"
-                android:textColor="@color/primary_dark"
-                android:textSize="15sp" />
+                <TextView
+                    android:id="@+id/btnReturnReview"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_row_soft"
+                    android:gravity="center"
+                    android:stateListAnimator="@animator/action_press"
+                    android:text="返回查看今日复盘"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
 
-            <TextView
-                android:id="@+id/tvNightHint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:lineSpacingExtra="2dp"
-                android:text="完成明天计划后闹钟才会停止；在完成前会持续响铃并自动返回本页。"
-                android:textColor="@color/ink_mute"
-                android:textSize="12sp" />
+                <LinearLayout
+                    android:id="@+id/carryContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/tvNightPlanHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="明天的计划"
+                    android:textColor="@color/ink"
+                    android:textSize="16sp" />
+
+                <LinearLayout
+                    android:id="@+id/nightPlanContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/btnNightAdd"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/bg_button_outline_strong"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:stateListAnimator="@animator/action_press"
+                    android:text="新建明天日程"
+                    android:textColor="@color/primary_dark"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/tvNightHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:lineSpacingExtra="2dp"
+                    android:text="至少安排一件事，完成后停止闹钟。"
+                    android:textColor="@color/ink_mute"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 
@@ -120,6 +151,7 @@
 
         <TextView
             android:id="@+id/btnNightComplete"
+            android:stateListAnimator="@animator/action_press"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:background="@drawable/bg_button_primary"

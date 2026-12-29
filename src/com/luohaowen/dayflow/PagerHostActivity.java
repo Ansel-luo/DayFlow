@@ -2,6 +2,7 @@ package com.luohaowen.dayflow;
 
 import android.app.ActivityGroup;
 import android.app.LocalActivityManager;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -36,9 +37,14 @@ public class PagerHostActivity extends ActivityGroup {
     private int pageWidth;
 
     @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        applyOverrideConfiguration(ThemedActivity.themeOverride(base));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_pager_host);
         pager = findViewById(R.id.homePager);
         pagesContainer = findViewById(R.id.homePagerPages);
@@ -67,18 +73,18 @@ public class PagerHostActivity extends ActivityGroup {
                 PageActivity.EXTRA_HOSTED, true);
 
         String openDate = getIntent().getStringExtra(EXTRA_DATE);
-        if (openDate != null) {
+        if (savedInstanceState == null && openDate != null) {
             callMainOpenDate(openDate);
         }
         pager.post(() -> pager.setCurrentPage(currentPage, false));
     }
 
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    void recreateForTheme() {
+        // 避免恢复输入焦点时横向容器自动滚回屏外的待办输入框。
+        pager.clearFocus();
+        // ActivityGroup 保存状态时子页面已暂停，需趁它们仍在前台先保存日期和统计筛选。
+        getLocalActivityManager().saveInstanceState();
+        recreate();
     }
 
     private void addChildPage(String id, Intent intent, String extraKey, boolean extraValue) {
@@ -116,6 +122,10 @@ public class PagerHostActivity extends ActivityGroup {
         LocalActivityManager manager = getLocalActivityManager();
         if (page == PAGE_LEFT && manager.getActivity("left") instanceof UnplannedActivity) {
             ((UnplannedActivity) manager.getActivity("left")).load();
+        } else if (page == PAGE_MAIN && manager.getActivity("main") instanceof MainActivity) {
+            ((MainActivity) manager.getActivity("main")).refresh();
+        } else if (page == PAGE_STATS && manager.getActivity("stats") instanceof StatsActivity) {
+            ((StatsActivity) manager.getActivity("stats")).render();
         }
     }
 
@@ -146,8 +156,9 @@ public class PagerHostActivity extends ActivityGroup {
         super.onResume();
         // 意外退出或进程重建后仍需补完已结束的学习计时。
         long pending = EventDb.get(this).pendingTimerReview();
-        if (pending > 0) {
+        if (pending > 0 && !ReviewActivity.isVisible) {
             startActivity(new Intent(this, ReviewActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(ReviewActivity.EXTRA_EVENT_ID, pending)
                     .putExtra(ReviewActivity.EXTRA_FORCE, AlarmSoundService.ACTIVE_EVENT_ID == pending));
         }

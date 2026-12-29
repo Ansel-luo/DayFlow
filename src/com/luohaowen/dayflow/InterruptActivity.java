@@ -1,18 +1,15 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
-import android.view.Window;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.time.LocalDate;
 
-public class InterruptActivity extends Activity {
+public class InterruptActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
 
     private EventDb db;
@@ -33,7 +30,6 @@ public class InterruptActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_interrupt);
         db = EventDb.get(this);
         eventId = getIntent().getLongExtra(EXTRA_EVENT_ID, -1L);
@@ -58,14 +54,6 @@ public class InterruptActivity extends Activity {
         findViewById(R.id.btnEndInterrupt).setOnClickListener(v -> endTimer());
         findViewById(R.id.btnSwitchTask).setOnClickListener(v -> resolveAndEdit("switch"));
         findViewById(R.id.btnSpecialEvent).setOnClickListener(v -> resolveAndEdit("special"));
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private long elapsedMs(Event e, long now) {
@@ -110,8 +98,6 @@ public class InterruptActivity extends Activity {
     }
 
     private void resolveAndEdit(String kind) {
-        long now = System.currentTimeMillis();
-        db.resolveInterrupt(eventId, kind, now);
         Intent intent = new Intent(this, EditActivity.class);
         intent.putExtra(EditActivity.EXTRA_DATE, LocalDate.now().toString());
         intent.putExtra(EditActivity.EXTRA_DEFAULT_KIND, Event.KIND_RANGE);
@@ -122,8 +108,17 @@ public class InterruptActivity extends Activity {
             intent.putExtra(EditActivity.EXTRA_PREFILL_TITLE, "换任务");
             intent.putExtra(EditActivity.EXTRA_DEFAULT_TASK_TYPE, Event.TYPE_STUDY);
         }
-        startActivity(intent);
-        finish();
+        startActivityForResult(intent, "special".equals(kind) ? 1 : 2);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if ((requestCode == 1 || requestCode == 2) && resultCode == RESULT_OK) {
+            db.resolveInterrupt(eventId, requestCode == 1 ? "special" : "switch",
+                    System.currentTimeMillis());
+            finish();
+        }
     }
 
     @Override

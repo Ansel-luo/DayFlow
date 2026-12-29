@@ -1,12 +1,10 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -14,7 +12,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-public class GoalActivity extends Activity {
+public class GoalActivity extends ThemedActivity {
     private EventDb db;
     private LinearLayout goalsContainer;
     private TextView tvEmpty;
@@ -22,7 +20,6 @@ public class GoalActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_goal);
         db = EventDb.get(this);
         goalsContainer = findViewById(R.id.goalsContainer);
@@ -32,14 +29,6 @@ public class GoalActivity extends Activity {
             Intent intent = new Intent(this, GoalEditActivity.class);
             startActivity(intent);
         });
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     @Override

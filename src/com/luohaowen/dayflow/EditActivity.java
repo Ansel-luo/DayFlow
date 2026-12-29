@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
@@ -11,9 +10,8 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.view.Window;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.widget.EditText;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -21,10 +19,10 @@ import android.widget.Toast;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.util.List;
 
-public class EditActivity extends Activity {
+public class EditActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
+    static final String EXTRA_MOVE_TO = "move_to";
     public static final String EXTRA_DATE = "date";
     public static final String EXTRA_UNPLANNED_ID = "unplanned_id";
     public static final String EXTRA_TODO_ID = "todo_id";
@@ -34,11 +32,15 @@ public class EditActivity extends Activity {
     private static final String PREFS = "dayflow_prefs";
     private static final int REQ_PICK_TASK = 302;
     private static final int REQ_SOUND = 301;
+    private static final int REQ_EARLY = 303;
 
     private EventDb db;
     private SharedPreferences prefs;
     private long eventId = -1L;
     private boolean sourceSelected;
+    private String sourceTitle;
+    private TextView sourceLink;
+    private Switch switchLockMinute;
     private long unplannedId = -1L;
     private long todoId = -1L;
 
@@ -93,7 +95,6 @@ public class EditActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_edit);
 
         db = EventDb.get(this);
@@ -110,7 +111,11 @@ public class EditActivity extends Activity {
         }
 
         bindViews();
+        sourceTitle = getIntent().getStringExtra(EXTRA_PREFILL_TITLE);
+        switchLockMinute.setChecked(existing == null || !Event.KIND_POINT.equals(existing.kind)
+                || existing.lockAlarmMinute);
 
+        String moveDate = getIntent().getStringExtra(EXTRA_MOVE_TO);
         if (existing != null) {
             tvEditTitle.setText(R.string.edit_existing_title);
             btnDelete.setVisibility(View.VISIBLE);
@@ -159,7 +164,24 @@ public class EditActivity extends Activity {
             }
         }
 
+        if (moveDate != null && existing != null) {
+            tvEditTitle.setText("重新安排");
+            btnDelete.setVisibility(View.GONE);
+            if (savedInstanceState == null) {
+                selectedDate = LocalDate.parse(moveDate);
+                if (Event.KIND_RANGE.equals(existing.planKind)) {
+                    selectedStart = TimeUtils.localTime(existing.planStartAt);
+                    selectedEnd = TimeUtils.localTime(existing.planEndAt);
+                }
+            }
+        }
+
         bindActions();
+        if (moveDate == null && canStartEarly(existing)) {
+            View early = findViewById(R.id.btnEarlyStart);
+            early.setVisibility(View.VISIBLE);
+            early.setOnClickListener(v -> confirmEarlyStart());
+        }
         applyKindUi();
         updateDateTimeViews();
     }
@@ -175,6 +197,7 @@ public class EditActivity extends Activity {
             selectedEnd = LocalTime.of(10, 0);
         }
         sourceSelected = state.getBoolean("source_selected");
+        sourceTitle = state.getString("source_title");
         unplannedId = state.getLong(EXTRA_UNPLANNED_ID, -1L);
         todoId = state.getLong(EXTRA_TODO_ID, -1L);
         selectedLead = state.getInt("lead", 0);
@@ -184,14 +207,6 @@ public class EditActivity extends Activity {
         selectedTimerMode = state.getBoolean("timer_mode", true);
         selectedSoundUri = state.getString("sound_uri", "");
         selectedTemplateId = state.getLong("template_id", -1L);
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private LocalDate parseDate(String value) {
@@ -227,6 +242,8 @@ public class EditActivity extends Activity {
         tvEditTitle = findViewById(R.id.tvEditTitle);
         btnDelete = findViewById(R.id.btnDelete);
         etTitle = findViewById(R.id.etTitle);
+        sourceLink = findViewById(R.id.btnDetachSource);
+        switchLockMinute = findViewById(R.id.switchLockMinute);
         etNote = findViewById(R.id.etNote);
         btnCommon = findViewById(R.id.btnCommon);
         tvDateValue = findViewById(R.id.tvDateValue);
@@ -273,7 +290,20 @@ public class EditActivity extends Activity {
         pickTask.setOnClickListener(v -> startActivityForResult(
                 new Intent(this, UnplannedActivity.class).putExtra(UnplannedActivity.EXTRA_PICK, true),
                 REQ_PICK_TASK));
+        sourceLink.setOnClickListener(v -> detachSource());
+        updateSourceLink();
+        etTitle.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable text) {
+                if (sourceTitle != null && !sourceTitle.equals(text.toString().trim())) detachSource();
+            }
+        });
         btnCommon.setOnClickListener(v -> showTemplateDialog());
+        switchLockMinute.setOnCheckedChangeListener((button, checked) -> {
+            updateLeadUi();
+            updateRangeHint();
+        });
         switchReminder.setOnCheckedChangeListener((buttonView, isChecked) -> {
             selectedRemind = isChecked;
             updateLeadUi();
@@ -299,6 +329,21 @@ public class EditActivity extends Activity {
             updateLeadUi();
             updateRangeHint();
         });
+    }
+
+    private void detachSource() {
+        unplannedId = todoId = -1L;
+        sourceTitle = null;
+        sourceSelected = false;
+        updateSourceLink();
+    }
+
+    private void updateSourceLink() {
+        boolean linked = todoId > 0 || unplannedId > 0;
+        sourceLink.setVisibility(linked ? View.VISIBLE : View.GONE);
+        if (linked) {
+            sourceLink.setText((todoId > 0 ? "已选待办" : "已选未计划") + " · 保存后移出列表    取消关联");
+        }
     }
 
     private boolean isPoint() {
@@ -379,14 +424,15 @@ public class EditActivity extends Activity {
     }
 
     private void updateRangeHint() {
-        if (isPoint() && Event.TYPE_STUDY.equals(selectedTaskType)) {
-            tvRangeHint.setText(selectedTimerMode
-                    ? "到点自动计时，也可在日程卡片上提前启动。结束后需填写认真学习时间。"
-                    : "仅提醒：到点只响铃提醒一次并自动完成，不计时。");
-        } else if (isPoint()) {
-            tvRangeHint.setText("定时闹钟：到点响铃一次并自动完成，不记录学习时长。");
+        if (isPoint()) {
+            boolean timer = Event.TYPE_STUDY.equals(selectedTaskType) && selectedTimerMode;
+            String hint = timer ? "到点自动计时，也可提前启动。结束后需填写认真学习时间。" : "到点提醒并自动完成，不计时。";
+            if (selectedRemind && switchLockMinute.isChecked()) {
+                hint += "\n将以最大闹钟音量响 60 秒，可在下方关闭锁定。";
+            }
+            tvRangeHint.setText(hint);
         } else if (Event.TYPE_STUDY.equals(selectedTaskType)) {
-            tvRangeHint.setText("答对数学题并确认后自动在后台计时。可在日程卡片中休息、延后或结束。");
+            tvRangeHint.setText("确认开始后自动在后台计时。可暂不开始，结束时仍未开始需确认 0 分钟。");
         } else {
             tvRangeHint.setText("其他任务：到开始时间提醒，结束时响铃并自动完成，之后可以填写实际用时（不计入学习统计）。");
         }
@@ -447,15 +493,17 @@ public class EditActivity extends Activity {
         if (isPoint() && !timer) {
             selectedRemind = true;
         }
+        switchLockMinute.setVisibility(isPoint() && selectedRemind ? View.VISIBLE : View.GONE);
         switchReminder.setVisibility(isPoint() && !timer ? View.GONE : View.VISIBLE);
         switchReminder.setChecked(selectedRemind);
         String summary;
         if (isPoint()) {
-            summary = timer ? (selectedRemind ? "到点响铃并计时" : "仅在后台开始计时") : "到点响铃一次";
+            summary = !selectedRemind ? "仅在后台开始计时"
+                    : (switchLockMinute.isChecked() ? "最大音量响铃 60 秒" : "到点响铃一次") + (timer ? "并计时" : "");
         } else if (!selectedRemind) {
-            summary = studyRange ? "开始时页面必弹，不响铃" : getString(R.string.lead_off);
+            summary = studyRange ? "到点提醒确认，不响铃" : getString(R.string.lead_off);
         } else if (selectedLead <= 0) {
-            summary = studyRange ? "开始时页面弹出，同时响铃" : getString(R.string.lead_on_time);
+            summary = studyRange ? "到点提醒确认，同时响铃" : getString(R.string.lead_on_time);
         } else {
             summary = getString(R.string.lead_ahead, selectedLead);
         }
@@ -513,12 +561,19 @@ public class EditActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EARLY && resultCode == RESULT_OK) {
+            setResult(RESULT_OK);
+            finish();
+            return;
+        }
         if (requestCode == REQ_PICK_TASK && resultCode == RESULT_OK && data != null) {
             sourceSelected = true;
             unplannedId = data.getLongExtra(EXTRA_UNPLANNED_ID, -1L);
             todoId = data.getLongExtra(EXTRA_TODO_ID, -1L);
             selectedTemplateId = -1L;
-            etTitle.setText(data.getStringExtra(EXTRA_PREFILL_TITLE));
+            sourceTitle = data.getStringExtra(EXTRA_PREFILL_TITLE);
+            etTitle.setText(sourceTitle);
+            updateSourceLink();
             return;
         }
         if (requestCode == REQ_SOUND && resultCode == RESULT_OK) {
@@ -534,73 +589,57 @@ public class EditActivity extends Activity {
         }
     }
 
-    private void showTemplateDialog() {
-        final List<CommonTemplate> templates = db.getTemplates();
-        String currentTitle = etTitle.getText().toString().trim();
-        if (templates.isEmpty()) {
-            AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                    .setTitle("常用事件")
-                    .setMessage("还没有常用事件。\n先填好标题、类型和时长，再点「保存当前为常用」，之后就能直接选。")
-                    .setNegativeButton("关闭", null);
-            if (!currentTitle.isEmpty() && !isPoint()) {
-                builder.setNeutralButton("保存当前为常用", (dialog, which) -> saveCurrentAsTemplate());
-            }
-            builder.show();
-            return;
-        }
-
-        String[] items = new String[templates.size()];
-        for (int i = 0; i < templates.size(); i++) {
-            CommonTemplate t = templates.get(i);
-            String type = Event.TYPE_STUDY.equals(t.taskType) ? "学习" : "其他";
-            String duration = t.planMinutes > 0 ? " · " + t.planMinutes + "分钟" : "";
-            items[i] = t.title + " · " + type + duration;
-        }
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-                .setTitle("选择常用事件")
-                .setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, items),
-                        (dialog, which) -> applyTemplate(templates.get(which)))
-                .setNeutralButton("保存当前为常用", null)
-                .setNegativeButton("取消", null);
-        final AlertDialog dialog = builder.create();
-        dialog.setOnShowListener(d -> {
-            Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            neutral.setEnabled(!currentTitle.isEmpty() && !isPoint());
-            neutral.setOnClickListener(v -> {
-                if (saveCurrentAsTemplate()) {
-                    dialog.dismiss();
-                    showTemplateDialog();
-                }
-            });
-        });
-        dialog.show();
+    private boolean canStartEarly(Event event) {
+        if (event == null || event.bad || event.completed || event.timerActive || event.studyStartedAt > 0
+                || event.startAt <= System.currentTimeMillis()) return false;
+        if (Event.KIND_POINT.equals(event.kind)) return event.timerMode;
+        // 范围任务按自然日排程，避免把明天的任务变成跨夜计时。
+        return Event.KIND_RANGE.equals(event.kind) && LocalDate.now().toString().equals(event.date);
     }
 
-    private boolean saveCurrentAsTemplate() {
-        String title = etTitle.getText().toString().trim();
-        if (title.isEmpty()) {
-            Toast.makeText(this, "先填写标题", Toast.LENGTH_SHORT).show();
-            return false;
+    private void confirmEarlyStart() {
+        Event saved = db.getById(eventId);
+        if (!canStartEarly(saved)) {
+            Toast.makeText(this, "日程已变化，请返回日程查看", Toast.LENGTH_SHORT).show();
+            return;
         }
-        if (isPoint()) {
-            Toast.makeText(this, "定时闹钟不保存为带时长的常用事件", Toast.LENGTH_SHORT).show();
-            return false;
-        }
-        CommonTemplate template = new CommonTemplate();
-        template.title = title;
-        template.taskType = effectiveTaskType();
-        template.planMinutes = Math.max(1, TimeUtils.minutesBetween(
-                TimeUtils.millis(selectedDate, selectedStart),
-                TimeUtils.millis(selectedDate, selectedEnd)));
-        db.insertTemplate(template);
-        selectedTemplateId = template.id;
-        Toast.makeText(this, "已保存为常用事件", Toast.LENGTH_SHORT).show();
-        return true;
+        boolean point = Event.KIND_POINT.equals(saved.kind);
+        new AlertDialog.Builder(this)
+                .setTitle("提前开始「" + saved.title + "」？")
+                .setMessage("按已保存的日程开始，未保存的修改不会生效。\n原计划 " + TimeUtils.rangeText(saved)
+                        + (point ? "，启动后不会重复响铃。" : "，结束时间不变。"))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("继续", (dialog, which) -> {
+                    if (StudyStats.isStudy(saved)) {
+                        startActivityForResult(StartGateActivity.manual(this, eventId), REQ_EARLY);
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    Event started = point ? db.startPointTimer(eventId, now) : db.startOtherEarly(eventId, now);
+                    if (started == null) {
+                        Toast.makeText(this, "日程已变化，请返回日程查看", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    ReminderScheduler.scheduleEvent(this, started);
+                    if (point) startActivity(new Intent(this, StudyTimerActivity.class)
+                            .putExtra(StudyTimerActivity.EXTRA_EVENT_ID, eventId));
+                    setResult(RESULT_OK);
+                    finish();
+                }).show();
+    }
+
+    private void showTemplateDialog() {
+        int minutes = isPoint() ? 0 : TimeUtils.minutesBetween(
+                TimeUtils.millis(selectedDate, selectedStart), TimeUtils.millis(selectedDate, selectedEnd));
+        TemplatePicker.show(this, etTitle.getText().toString().trim(), effectiveTaskType(),
+                minutes, this::applyTemplate, id -> {
+                    if (selectedTemplateId == id) selectedTemplateId = -1L;
+                });
     }
 
     private void applyTemplate(CommonTemplate template) {
+        detachSource();
         sourceSelected = true;
-        unplannedId = todoId = -1L;
         etTitle.setText(template.title);
         selectedTaskType = template.taskType == null ? Event.TYPE_STUDY : template.taskType;
         selectedTemplateId = template.id;
@@ -610,7 +649,7 @@ public class EditActivity extends Activity {
             updateDateTimeViews();
         }
         applyKindUi();
-        Toast.makeText(this, "已套用常用事件", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已套用常用任务", Toast.LENGTH_SHORT).show();
     }
 
     private void saveEvent() {
@@ -631,6 +670,11 @@ public class EditActivity extends Activity {
         long endAt = point ? startAt : TimeUtils.millis(selectedDate, selectedEnd);
 
         Event existing = eventId > 0 ? db.getById(eventId) : null;
+        if (eventId > 0 && existing == null) {
+            Toast.makeText(this, "原日程已变更，请重新打开", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
         Event event = existing != null ? existing : new Event();
         boolean studyTask = Event.TYPE_STUDY.equals(type);
         boolean rangeStudy = studyTask && !point;
@@ -640,7 +684,17 @@ public class EditActivity extends Activity {
                 || !type.equals(existing.taskType)
                 || existing.startAt != startAt
                 || existing.endAt != endAt
-                || existing.timerMode != timerStudy;
+                || (point && existing.timerMode != timerStudy);
+        boolean move = existing != null && scheduleChanged;
+        if (move && (existing.timerActive || StudyStats.needsReview(existing)
+                || (existing.interrupted && !existing.interruptResolved))) {
+            Toast.makeText(this, "请先结束计时、完成复盘并处理打断", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (getIntent().hasExtra(EXTRA_MOVE_TO) && !move) {
+            Toast.makeText(this, "请选择新的安排时间", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         event.title = title;
         event.note = etNote.getText().toString().trim();
@@ -650,24 +704,23 @@ public class EditActivity extends Activity {
         event.kind = selectedKind;
         event.taskType = type;
         event.remind = (point && !timerStudy) || selectedRemind;
+        event.lockAlarmMinute = point && event.remind && switchLockMinute.isChecked();
         event.leadMinutes = selectedLead;
         event.templateId = selectedTemplateId;
         event.endSoundUri = point ? "" : (selectedSoundUri == null ? "" : selectedSoundUri);
         event.timerMode = timerStudy;
-        event.plannedStudyMinutes = rangeStudy ? TimeUtils.minutesBetween(startAt, endAt) : 0;
-
-        if (!studyTask) {
+        if (scheduleChanged) {
+            event.plannedStudyMinutes = rangeStudy ? TimeUtils.minutesBetween(startAt, endAt) : 0;
+            event.startDeferred = false;
+            event.actualDoingMinutes = 0;
+            event.interrupted = false;
+            event.interruptResolved = false;
+            event.interruptStartedAt = 0;
+            event.interruptAccumulatedMs = 0;
+            event.interruptKind = "";
             event.actualStudyMinutes = 0;
             event.checkYes = 0;
             event.checkNo = 0;
-            event.bad = false;
-        }
-        if (existing == null || scheduleChanged) {
-            if (studyTask) {
-                event.actualStudyMinutes = 0;
-                event.checkYes = 0;
-                event.checkNo = 0;
-            }
             event.bad = false;
             event.reviewed = !studyTask || (point && !selectedTimerMode);
             event.completed = endAt <= now;
@@ -679,40 +732,42 @@ public class EditActivity extends Activity {
             event.studyStartedAt = 0;
             ReminderScheduler.prepareCheckTimes(event);
         }
-        if (!studyTask) {
-            event.reviewed = true;
-            event.bad = false;
-            event.actualStudyMinutes = 0;
-        }
 
         boolean hasSource = unplannedId > 0 || todoId > 0;
+        Event previous = (hasSource || sourceSelected) && existing != null ? db.getById(eventId) : null;
         if (hasSource || sourceSelected) {
-            if (existing != null && existing.sourceId > 0) {
-                db.restoreSource(existing);
-                if ("todo".equals(existing.sourceType)) {
-                    TodoScheduler.rescheduleAll(this);
-                }
-            }
             event.sourceType = unplannedId > 0 ? "unplanned" : (todoId > 0 ? "todo" : "");
             event.sourceId = unplannedId > 0 ? unplannedId : todoId;
         }
-        if (existing != null) {
+        if (move) {
+            if (!db.reschedule(event, now)) {
+                Toast.makeText(this, "原日程已变更，请重新打开", Toast.LENGTH_SHORT).show();
+                return;
+            }
+        } else if (existing != null) {
             db.update(event);
         } else {
             db.insert(event);
         }
-        if (hasSource) {
+        if (previous != null && previous.sourceId > 0) {
+            db.restoreSource(previous);
+            if ("todo".equals(previous.sourceType)) TodoScheduler.rescheduleAll(this);
+        }
+        if (hasSource || (move && event.sourceId > 0)) {
             db.consumeSource(event);
-            if (todoId > 0) {
-                TodoScheduler.cancelTodo(this, todoId);
-            }
+            if ("todo".equals(event.sourceType)) TodoScheduler.cancelTodo(this, event.sourceId);
         }
         prefs.edit()
                 .putInt("last_lead", selectedLead)
                 .putBoolean("last_remind", event.remind)
                 .apply();
         ReminderScheduler.scheduleEvent(this, event);
-        Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show();
+        setResult(RESULT_OK, new Intent().putExtra(EXTRA_EVENT_ID, event.id));
+        if (move) {
+            Toast.makeText(this, "已重新安排，原任务保留在当日复盘", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show();
+        }
         finish();
     }
 
@@ -739,11 +794,12 @@ public class EditActivity extends Activity {
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean("source_selected", sourceSelected);
+        outState.putString("source_title", sourceTitle);
         outState.putLong(EXTRA_UNPLANNED_ID, unplannedId);
         outState.putLong(EXTRA_TODO_ID, todoId);
         outState.putString("date", selectedDate.toString());
-        outState.putString("start", TimeUtils.timeText(selectedStart));
-        outState.putString("end", TimeUtils.timeText(selectedEnd));
+        outState.putString("start", selectedStart.toString());
+        outState.putString("end", selectedEnd.toString());
         outState.putInt("lead", selectedLead);
         outState.putBoolean("remind", selectedRemind);
         outState.putString("kind", selectedKind);

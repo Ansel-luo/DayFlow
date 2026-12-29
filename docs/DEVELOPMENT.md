@@ -4,8 +4,9 @@
 
 - `MainActivity`：日程页，显示目标、七天日期条、学习/普通日程和日期切换。
 - `UnplannedActivity`：待办·未计划页。
-- `StatsActivity`：周 / 月 / 年 / 常用事件统计。
-- `SettingsActivity`：壁纸、透明度、自动免打扰、夜间强制安排等设置。
+- `StatsActivity`、`TemplateStatsActivity` 共用 `StudyStats` 的分钟数汇总与 `CalendarUi` 的双指标视图。
+- `DayReviewActivity` 展示单日历史，`NightPlanActivity` 复用同一视图，先确认当日复盘再进入明日安排。
+- `SettingsActivity`：亮暗主题、壁纸、不透明度、自动免打扰、夜间强制安排等设置。
 - `PagerHostActivity`：四个主页面的宿主，使用 `ActivityGroup`。
 - `PagedScrollView`：横向分页容器，负责跟手拖动、相邻页实时露出、松手吸附。
 - `EventDb`：SQLite 数据库和所有查询、状态更新。
@@ -27,6 +28,10 @@
 宿主把每个本地 Activity 的 Window DecorView 加入固定宽度的页面容器。`PagedScrollView` 在非卡片起点横向拖动时直接改变 `scrollX`，因此拖动过程中当前页与相邻页会同时出现在屏幕上；松手根据拖动距离和方向吸附到最近页。
 
 底部导航属于宿主，不在页面内部；点击时使用 `scrollTo`，没有转场动画。
+
+`WallpaperSettings` 将四个主页共用的壁纸放在 `homePagerViewport` 内、`PagedScrollView` 下方。壁纸和分页容器大小相同，底部导航不参与裁切。嵌入宿主的页面将子窗口和布局根节点设为透明。独立打开的任务选择、编辑、复盘等页面仍单独显示壁纸。
+
+主题设置单独保存在 `dayflow_prefs` 的 `dark_theme`。未设置时使用亮色。`ThemedActivity` 与分页宿主在加载资源前指定应用内的夜间模式。页面配色和原生对话框随主题使用 `values` 或 `values-night` 资源。切换时宿主先保存子页状态再重建，不修改系统主题。
 
 `PageActivity` 在 `pager_hosted=true` 时：
 
@@ -68,11 +73,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -Clean
 
 输出 APK 在 `dist/`，构建产物和本地密钥不会被提交。
 
-用 JDK 17 在项目根目录检查时段合并、暂停计时与复盘上限。
+用 JDK 17 在项目根目录检查学习时段、暂停计时、复盘上限、改期和双指标。
 
 ```powershell
 $src = 'src/com/luohaowen/dayflow'
-& "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 --release 8 -d build/tests "$src/Event.java" "$src/TimeUtils.java" "$src/StudyWindow.java" tests/StudyRulesTest.java
+& "$env:JAVA_HOME/bin/javac.exe" -encoding UTF-8 --release 8 -d build/tests "$src/Event.java" "$src/TimeUtils.java" "$src/StudyWindow.java" "$src/StudyStats.java" tests/StudyRulesTest.java
 if ($LASTEXITCODE -eq 0) { & "$env:JAVA_HOME/bin/java.exe" -cp build/tests com.luohaowen.dayflow.StudyRulesTest }
 ```
 
@@ -89,7 +94,25 @@ if ($LASTEXITCODE -eq 0) { & "$env:JAVA_HOME/bin/java.exe" -cp build/tests com.l
 9. 日程和随时任务切换来源、取消与保存，核对来源和模板记录。
 10. 开启或关闭后台常驻，分别检查锁屏、亮屏和全屏通知权限受限时的提醒。
 11. 重叠学习任务分次结束后核对免打扰与待复盘记录。检查提前结束、暂停、空输入和超限输入。
-12. 设置壁纸，滑动调节不透明度，检查四个主页、编辑、闹钟与复盘页。
+12. 选择带明显标记的壁纸，在四个主页之间慢拖、停在半屏、反向拖动和松手回弹。检查同一标记的屏幕位置始终不变，交界处没有拼缝。再验证不透明度实时预览、移除和重选，以及独立打开的任务选择、编辑、闹钟与复盘页。
+13. 在 v5.0 中保留已执行、失败和未来日程，覆盖安装后核对版本 11、原记录及完整性。已执行的旧任务显示原计划未知。
+14. 创建 60 分钟范围学习，晚 15 分钟开始，休息 5 分钟，填写 40 分钟。核对周、月、年、常用任务和日期详情的 67% 与 100%。追加 30 分钟未启动的失败计划后，核对 44% 与 100%。
+15. 先取消、再确认改期。核实旧闹钟取消、旧任务仍在当日记录、新任务只出现一次。再从失败退回的待办或未计划重新安排，核实来源类型和 ID。
+16. 夜间检查取消处理打断、待复盘补填、空白日确认、复盘文字保存、返回查看及重启恢复。明日为空时不能完成，安排后方可停止闹钟。
+17. 在待办页输入草稿、日程页选明天、统计页选上一周。切换亮色和暗色后应留在设置页，检查三个页面的状态、壁纸及不透明度。分别用有壁纸、无壁纸和与手机系统相反的主题检查正文、按钮、系统栏及日期时间对话框，重启后确认所选主题仍生效。
+18. 选待办后依次试改名、改选常用、取消关联和原样保存，只有最后一种移出待办。用随时开始新建常用，再从新建日程删除模板，保留已建记录。
+19. 对无来源日程多次左滑退回与恢复，检查只生成一个未计划来源。带截止日期的待办恢复原记录。计时中退回后仍需复盘。
+20. 提前开始、误触返回、到点暂缓、手动确认和到期未开始都要覆盖。检查原计划不变，结束未确认时锁定 0，已结束卡片变灰。
+21. 新定时闹钟检查默认锁定、保存前关闭和覆盖升级不改变旧闹钟。启用后实测 60 秒内按键、切后台、系统调音、再次打开和结束复原，另测计时任务继续运行。
+22. 首页选择今天和明天，检查无日期切换动画，已过计划分钟按原时段截断，学习与普通任务按时间加权。统计日历显示全部已排学习，待结算时不显示 0/0。
+
+## 计划记录与统计口径
+
+- 数据库 v11 的 lock_alarm_minute 和 start_deferred 默认值都为 0。新建定时闹钟在编辑页默认开启锁定，旧数据升级不自动开启。
+- 数据库 v10 保存原计划。首次写入保存 plan_kind、plan_title、plan_date、plan_start_at、plan_end_at。普通更新不写这些字段。升级时沿用尚未执行的日程作为基线，已执行记录保留历史值。
+- 改期时在同一事务中新增任务，并将旧任务的 moved_to 指向新 ID，moved_at 保存改期时间。当前列表、调度和待补填队列只读取 moved_to 为 0 的记录。统计使用 getRecords 读取原日期的历史。删除进入回收站后不参与统计，恢复后重新计入。
+- was_bad 保留失败或零分钟复盘痕迹。完成率按任务封顶再汇总，认真学习占比按净分钟加权。调整复盘只更新该次实际值，未开始的学习不可填正数。
+- daily_reviews 按本地日期保存确认时间、主要影响和明日调整。每天的数字从历史重新计算，补填后可在日历中看到更新。
 
 ## 固定修改流程
 

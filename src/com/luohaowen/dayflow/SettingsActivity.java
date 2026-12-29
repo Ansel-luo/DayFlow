@@ -7,8 +7,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
-import android.view.Window;
 import android.widget.ImageView;
+import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -39,13 +39,26 @@ public class SettingsActivity extends PageActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_settings);
         ivPreview = findViewById(R.id.ivWallpaperPreview);
         tvEmpty = findViewById(R.id.tvWallpaperEmpty);
         tvAlphaLabel = findViewById(R.id.tvAlphaLabel);
         seekAlpha = findViewById(R.id.seekAlpha);
         btnRemoveWallpaper = findViewById(R.id.btnRemoveWallpaper);
+
+        RadioGroup theme = findViewById(R.id.themeOptions);
+        theme.check(WallpaperSettings.isDark(this) ? R.id.themeDark : R.id.themeLight);
+        theme.setOnCheckedChangeListener((group, id) -> {
+            if (id == View.NO_ID) return;
+            boolean dark = id == R.id.themeDark;
+            if (dark == WallpaperSettings.isDark(this)) return;
+            WallpaperSettings.setDark(this, dark);
+            if (getParent() instanceof PagerHostActivity) {
+                ((PagerHostActivity) getParent()).recreateForTheme();
+            } else {
+                recreate();
+            }
+        });
 
         switchResident = findViewById(R.id.switchResident);
         switchResident.setChecked(ScheduleService.enabled(this));
@@ -122,14 +135,6 @@ public class SettingsActivity extends PageActivity {
         });
         findViewById(R.id.rowNightPlanTime).setOnClickListener(v -> pickNightPlanTime());
         updateNightPlanUi();
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     @Override

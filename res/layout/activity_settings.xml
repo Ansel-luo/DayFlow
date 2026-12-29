@@ -62,6 +62,32 @@
 
             <TextView
                 style="@style/FieldLabel"
+                android:text="主题颜色" />
+
+            <RadioGroup
+                android:id="@+id/themeOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="16dp"
+                android:background="@drawable/bg_card"
+                android:orientation="horizontal"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp">
+
+                <RadioButton
+                    android:id="@+id/themeLight"
+                    style="@style/ThemeChoice"
+                    android:text="亮色 · 深色字" />
+
+                <RadioButton
+                    android:id="@+id/themeDark"
+                    style="@style/ThemeChoice"
+                    android:text="暗色 · 浅色字" />
+            </RadioGroup>
+
+            <TextView
+                style="@style/FieldLabel"
                 android:text="全局壁纸" />
 
             <LinearLayout
@@ -74,7 +100,7 @@
 
                 <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="190dp"
+                    android:layout_height="140dp"
                     android:background="@drawable/bg_input">
 
                     <ImageView
@@ -131,34 +157,32 @@
                         android:textSize="14sp"
                         android:visibility="gone" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAlphaLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="壁纸不透明度  60%"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp" />
+
+                <SeekBar
+                    android:id="@+id/seekAlpha"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:max="100"
+                    android:progress="60" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="2dp"
+                    android:text="拖动滑块实时预览，数值越高，所有页面的壁纸越清晰。"
+                    android:textColor="@color/ink_mute"
+                    android:textSize="12sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvAlphaLabel"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="壁纸不透明度  60%"
-                android:textColor="@color/ink"
-                android:textSize="14sp" />
-
-            <SeekBar
-                android:id="@+id/seekAlpha"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:max="100"
-                android:progress="60" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:lineSpacingExtra="2dp"
-                android:text="拖动滑块实时预览，数值越高，所有页面的壁纸越清晰。"
-                android:textColor="@color/ink_mute"
-                android:textSize="12sp" />
 
             <TextView
                 style="@style/FieldLabel"
@@ -276,7 +300,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-medium"
-                            android:text="每晚强制安排第二天计划"
+                            android:text="每晚复盘并安排明天"
                             android:textColor="@color/ink"
                             android:textSize="15sp" />
 
@@ -334,7 +358,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:lineSpacingExtra="2dp"
-                    android:text="默认每天晚上 22:00。到时间会弹出安排明天计划的页面；如果有被打断的任务，需先选择是换任务了还是特殊事件打断。完成明天的计划前闹钟持续响铃，且会不断拉回本页。"
+                    android:text="默认每天 22:00 提醒。先处理打断、确认今天的复盘，再为明天安排至少一件事。完成前闹钟持续响铃并返回提醒页。"
                     android:textColor="@color/ink_mute"
                     android:textSize="12sp" />
             </LinearLayout>

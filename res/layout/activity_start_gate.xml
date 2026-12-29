@@ -16,6 +16,16 @@
         android:paddingBottom="8dp">
 
         <TextView
+            android:id="@+id/btnGateBack"
+            android:layout_width="56dp"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:stateListAnimator="@animator/action_press"
+            android:text="返回"
+            android:textColor="@color/primary_dark"
+            android:textSize="16sp" />
+
+        <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -56,10 +66,31 @@
                 android:textColor="@color/ink_soft"
                 android:textSize="13sp" />
 
+            <TextView
+                android:id="@+id/btnGateLater"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_button_outline_strong"
+                android:gravity="center"
+                android:stateListAnimator="@animator/action_press"
+                android:text="任务还没开始"
+                android:textColor="@color/primary_dark"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/tvGateHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="暂不计时，稍后可点日程卡片确认开始。到结束时仍未开始，需确认 0 分钟。"
+                android:textColor="@color/ink_soft"
+                android:textSize="14sp" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
+                android:layout_marginTop="12dp"
                 android:background="@drawable/bg_card"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"

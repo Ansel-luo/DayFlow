@@ -64,7 +64,7 @@ public final class ReminderScheduler {
 
     public static void scheduleEvent(Context context, Event event) {
         cancelAll(context, event.id);
-        if (event.id < 0) {
+        if (event.id < 0 || event.bad || event.movedTo > 0 || event.deletedAt > 0) {
             return;
         }
         AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
@@ -92,9 +92,11 @@ public final class ReminderScheduler {
         boolean quick = Event.KIND_QUICK.equals(event.kind);
         boolean rangeStudy = Event.TYPE_STUDY.equals(event.taskType) && !quick;
         if (!quick) {
-            if (rangeStudy && event.studyStartedAt <= 0 && event.startAt > now) {
-                // 学习任务的开始确认页是强制的；remind 只控制是否响铃，不能取消开始页。
-                scheduleAlarm(context, alarmManager, event, event.startAt, startPending(context, event.id));
+            if (rangeStudy && event.studyStartedAt <= 0 && !event.startDeferred && event.endAt > now
+                    && !StartGateService.running(event.id)) {
+                // 新建在当前分钟、重启或恢复未完成任务时，开始时刻可能已经过去。
+                scheduleAlarm(context, alarmManager, event, Math.max(now + 500L, event.startAt),
+                        startPending(context, event.id));
             } else if (!rangeStudy && event.remind && event.startAt > now) {
                 long triggerAt = event.startAt - Math.max(0, event.leadMinutes) * 60_000L;
                 if (triggerAt <= now) {
@@ -113,7 +115,7 @@ public final class ReminderScheduler {
         }
 
         boolean noFixedEnd = quick && event.endAt <= event.startAt;
-        if (Event.TYPE_STUDY.equals(event.taskType)) {
+        if (Event.TYPE_STUDY.equals(event.taskType) && event.timerActive) {
             if (event.check1At > now && (noFixedEnd || event.check1At < event.endAt)) {
                 scheduleAt(context, alarmManager, event.check1At,
                         checkinPending(context, event.id, 1, SLOT_CHECK1));

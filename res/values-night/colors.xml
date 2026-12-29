@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#131C1B</color>
+    <color name="surface">#202D2B</color>
+    <color name="ink">#F4F8F6</color>
+    <color name="ink_soft">#D5E2DD</color>
+    <color name="ink_mute">#BAD0C8</color>
+    <color name="line">#455A54</color>
+    <color name="primary">#81D8BB</color>
+    <color name="primary_dark">#9EE6CC</color>
+    <color name="primary_soft">#224238</color>
+    <color name="amber_dark">#FFC47A</color>
+    <color name="green">#88DFC0</color>
+    <color name="red">#FFADA9</color>
+    <color name="chip_bg">#334440</color>
+    <color name="card_done">#34373B</color>
+    <color name="card_bad">#402729</color>
+    <color name="red_dark">#FFB8B4</color>
+    <color name="red_soft">#572E32</color>
+    <color name="goal_text">#FFF0C9</color>
+    <color name="goal_soft">#FFE1A6</color>
+    <color name="tab_bg">#32423F</color>
+    <color name="input_bg">#182321</color>
+    <color name="card_border">#354842</color>
+    <color name="field_border">#50665F</color>
+    <color name="danger_border">#834445</color>
+    <color name="goal_start">#503C1D</color>
+    <color name="goal_end">#754722</color>
+    <color name="banner_bg">#48361F</color>
+    <color name="banner_edge">#84663B</color>
+    <color name="banner_text">#FFDC99</color>
+    <color name="empty_bg">#2C3C39</color>
+</resources>

@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
@@ -9,6 +8,8 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -16,10 +17,17 @@ import android.widget.Toast;
 import java.time.LocalDate;
 import java.util.List;
 
-public class NightPlanActivity extends Activity {
+public class NightPlanActivity extends ThemedActivity {
     public static volatile boolean isVisible = false;
 
     private EventDb db;
+    private static final int RESOLVE_INTERRUPT = 4;
+    private LocalDate today;
+    private boolean planning;
+    private long interruptId;
+    private String interruptKind;
+    private EditText reflection;
+    private EditText adjustment;
     private LocalDate tomorrow;
     private boolean leavingForEdit;
     private LinearLayout interruptedContainer;
@@ -33,7 +41,15 @@ public class NightPlanActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         db = EventDb.get(this);
-        tomorrow = LocalDate.now().plusDays(1);
+        today = savedInstanceState == null ? LocalDate.now()
+                : LocalDate.parse(savedInstanceState.getString("day"));
+        tomorrow = today.plusDays(1);
+        String[] notes = db.dayReview(today.toString());
+        planning = notes != null && (savedInstanceState == null || savedInstanceState.getBoolean("planning"));
+        if (savedInstanceState != null) {
+            interruptId = savedInstanceState.getLong("interruptId");
+            interruptKind = savedInstanceState.getString("interruptKind");
+        }
         configureWindow();
         setContentView(R.layout.activity_night_plan);
         interruptedContainer = findViewById(R.id.interruptedContainer);
@@ -42,9 +58,28 @@ public class NightPlanActivity extends Activity {
         tvNightPlanHeader = findViewById(R.id.tvNightPlanHeader);
         btnComplete = findViewById(R.id.btnNightComplete);
         btnAdd = findViewById(R.id.btnNightAdd);
-        ((TextView) findViewById(R.id.tvNightDate)).setText("明天 " + TimeUtils.dateFull(tomorrow));
+        reflection = findViewById(R.id.etReflection);
+        adjustment = findViewById(R.id.etAdjustment);
+        if (notes != null) {
+            reflection.setText(notes[0]);
+            adjustment.setText(notes[1]);
+        }
+        findViewById(R.id.dayNotes).setVisibility(View.VISIBLE);
+        findViewById(R.id.btnReturnReview).setOnClickListener(v -> changeStep(false));
         btnAdd.setOnClickListener(v -> openEditorForTomorrow());
-        btnComplete.setOnClickListener(v -> completePlan());
+        btnComplete.setOnClickListener(v -> {
+            if (planning) completePlan();
+            else confirmReview();
+        });
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putString("day", today.toString());
+        outState.putBoolean("planning", planning);
+        outState.putLong("interruptId", interruptId);
+        outState.putString("interruptKind", interruptKind);
     }
 
     private void configureWindow() {
@@ -76,6 +111,10 @@ public class NightPlanActivity extends Activity {
         super.onResume();
         isVisible = true;
         leavingForEdit = false;
+        long now = System.currentTimeMillis();
+        db.stopExpiredBreaks(now);
+        db.autoCompletePast(now);
+        db.finishExpiredQuick(now);
         applyImmersive();
         reload();
     }
@@ -96,8 +135,47 @@ public class NightPlanActivity extends Activity {
         }
     }
 
+    private void changeStep(boolean next) {
+        planning = next;
+        reload();
+        ScrollView scroll = findViewById(R.id.nightScroll);
+        scroll.scrollTo(0, 0);
+        scroll.setAlpha(0f);
+        scroll.animate().alpha(1f).setDuration(160).start();
+    }
+
+    private void confirmReview() {
+        if (!db.getUnresolvedInterrupts().isEmpty()) {
+            Toast.makeText(this, "先处理被打断的任务", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        for (Event event : dayRecords()) {
+            if (StudyStats.needsReview(event)) {
+                leavingForEdit = true;
+                startActivity(new Intent(this, ReviewActivity.class)
+                        .putExtra(ReviewActivity.EXTRA_EVENT_ID, event.id));
+                return;
+            }
+        }
+        db.saveDayReview(today.toString(), reflection.getText().toString().trim(),
+                adjustment.getText().toString().trim());
+        changeStep(true);
+    }
+
+    private List<Event> dayRecords() {
+        return db.getRecords(today.toString(), today.toString());
+    }
+
     private void reload() {
         List<Event> interrupted = db.getUnresolvedInterrupts();
+        List<Event> records = dayRecords();
+        boolean pending = records.stream().anyMatch(StudyStats::needsReview);
+        if (pending || !interrupted.isEmpty()) planning = false;
+        ((TextView) findViewById(R.id.tvNightTitle)).setText(planning ? "安排明天" : "复盘今天");
+        ((TextView) findViewById(R.id.tvNightDate)).setText((planning ? "2 / 2    " : "1 / 2    ")
+                + TimeUtils.dateFull(planning ? tomorrow : today));
+        findViewById(R.id.dayReview).setVisibility(planning ? View.GONE : View.VISIBLE);
+        findViewById(R.id.tomorrowStep).setVisibility(planning ? View.VISIBLE : View.GONE);
         interruptedContainer.removeAllViews();
         tvInterruptedHeader.setVisibility(interrupted.isEmpty() ? View.GONE : View.VISIBLE);
         tvInterruptedHeader.setText("先处理被打断的任务（" + interrupted.size() + "）");
@@ -115,6 +193,31 @@ public class NightPlanActivity extends Activity {
             interruptedContainer.addView(row);
         }
 
+        if (!planning) {
+            DayReviewActivity.bindDay(this, records, null);
+            btnComplete.setEnabled(interrupted.isEmpty());
+            btnComplete.setAlpha(interrupted.isEmpty() ? 1f : 0.45f);
+            btnComplete.setText(!interrupted.isEmpty() ? "先处理被打断的任务"
+                    : pending ? "先补填认真学习时间" : "确认复盘，安排明天");
+            return;
+        }
+        LinearLayout carry = findViewById(R.id.carryContainer);
+        carry.removeAllViews();
+        for (Event event : records) {
+            if (!StudyStats.failed(event) || event.movedTo != 0 || event.timerActive) continue;
+            View row = inflater.inflate(R.layout.item_day_record, carry, false);
+            ((TextView) row.findViewById(R.id.tvRecordTitle)).setText(event.title);
+            ((TextView) row.findViewById(R.id.tvRecordDetail)).setText("今天未完成 · 点此重新安排到明天");
+            row.setStateListAnimator(android.animation.AnimatorInflater.loadStateListAnimator(
+                    this, R.animator.action_press));
+            row.setOnClickListener(v -> {
+                leavingForEdit = true;
+                startActivity(new Intent(this, EditActivity.class)
+                        .putExtra(EditActivity.EXTRA_EVENT_ID, event.id)
+                        .putExtra(EditActivity.EXTRA_MOVE_TO, tomorrow.toString()));
+            });
+            carry.addView(row);
+        }
         List<Event> tomorrowEvents = db.getByDate(tomorrow.toString());
         planContainer.removeAllViews();
         tvNightPlanHeader.setText("明天的计划（" + tomorrowEvents.size() + "）");
@@ -129,7 +232,7 @@ public class NightPlanActivity extends Activity {
             for (Event event : tomorrowEvents) {
                 TextView row = new TextView(this);
                 row.setText("  " + (Event.KIND_POINT.equals(event.kind)
-                        ? "⏰ " + TimeUtils.timeText(event.startAt)
+                        ? "定时 " + TimeUtils.timeText(event.startAt)
                         : TimeUtils.rangeText(event)) + " · " + event.title);
                 row.setTextColor(getColor(R.color.ink));
                 row.setTextSize(15f);
@@ -142,22 +245,17 @@ public class NightPlanActivity extends Activity {
                 planContainer.addView(row);
             }
         }
-        boolean canComplete = interrupted.isEmpty() && !tomorrowEvents.isEmpty();
-        btnComplete.setEnabled(canComplete);
-        btnComplete.setAlpha(canComplete ? 1f : 0.45f);
-        btnComplete.setText(canComplete ? "完成安排"
-                : (!interrupted.isEmpty() ? "先处理被打断的任务" : "先安排明天至少一件事"));
+        btnComplete.setEnabled(!tomorrowEvents.isEmpty());
+        btnComplete.setAlpha(tomorrowEvents.isEmpty() ? 0.45f : 1f);
+        btnComplete.setText(tomorrowEvents.isEmpty() ? "先安排明天至少一件事" : "完成安排");
     }
 
     private void resolveInterrupt(Event event, String kind) {
-        db.resolveInterrupt(event.id, kind, System.currentTimeMillis());
-        openEditorForResolution(kind);
-    }
-
-    private void openEditorForResolution(String kind) {
+        interruptId = event.id;
+        interruptKind = kind;
         leavingForEdit = true;
         Intent intent = new Intent(this, EditActivity.class);
-        intent.putExtra(EditActivity.EXTRA_DATE, LocalDate.now().toString());
+        intent.putExtra(EditActivity.EXTRA_DATE, today.toString());
         intent.putExtra(EditActivity.EXTRA_DEFAULT_KIND, Event.KIND_RANGE);
         if ("special".equals(kind)) {
             intent.putExtra(EditActivity.EXTRA_PREFILL_TITLE, "特殊事件");
@@ -166,7 +264,16 @@ public class NightPlanActivity extends Activity {
             intent.putExtra(EditActivity.EXTRA_PREFILL_TITLE, "换任务");
             intent.putExtra(EditActivity.EXTRA_DEFAULT_TASK_TYPE, Event.TYPE_STUDY);
         }
-        startActivity(intent);
+        startActivityForResult(intent, RESOLVE_INTERRUPT);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RESOLVE_INTERRUPT && resultCode == RESULT_OK && interruptId > 0) {
+            db.resolveInterrupt(interruptId, interruptKind, System.currentTimeMillis());
+            interruptId = 0;
+        }
     }
 
     private void openEditorForTomorrow() {
@@ -177,12 +284,12 @@ public class NightPlanActivity extends Activity {
     }
 
     private void completePlan() {
-        List<Event> interrupted = db.getUnresolvedInterrupts();
-        List<Event> tomorrowEvents = db.getByDate(tomorrow.toString());
-        if (!interrupted.isEmpty()) {
-            Toast.makeText(this, "先处理被打断的任务", Toast.LENGTH_SHORT).show();
+        if (db.dayReview(today.toString()) == null || !db.getUnresolvedInterrupts().isEmpty()
+                || dayRecords().stream().anyMatch(StudyStats::needsReview)) {
+            changeStep(false);
             return;
         }
+        List<Event> tomorrowEvents = db.getByDate(tomorrow.toString());
         if (tomorrowEvents.isEmpty()) {
             Toast.makeText(this, "先安排明天至少一件事", Toast.LENGTH_SHORT).show();
             return;
@@ -194,7 +301,8 @@ public class NightPlanActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        Toast.makeText(this, "先完成明天的计划，闹钟才会停止。", Toast.LENGTH_SHORT).show();
+        if (planning) changeStep(false);
+        else Toast.makeText(this, "先复盘今天，再完成明天的安排", Toast.LENGTH_SHORT).show();
     }
 
     @Override

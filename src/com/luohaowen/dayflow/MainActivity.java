@@ -21,8 +21,6 @@ import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -83,7 +81,6 @@ public class MainActivity extends PageActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        configureWindow();
 
         db = EventDb.get(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -107,14 +104,6 @@ public class MainActivity extends PageActivity {
         if (savedInstanceState == null) {
             maybeRequestNotificationPermission();
         }
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private boolean consumeLaunchDate(Intent intent) {
@@ -212,29 +201,9 @@ public class MainActivity extends PageActivity {
     }
 
     private void selectDate(LocalDate date) {
-        int direction = date.isAfter(selectedDate) ? 1 : (date.isBefore(selectedDate) ? -1 : 0);
         selectedDate = date;
         refresh();
         scrollView.scrollTo(0, 0);
-        if (direction != 0) {
-            animateDayChange(direction);
-        }
-    }
-
-    private void animateDayChange(int direction) {
-        View[] targets = {scrollView};
-        float offset = direction * dp(42f);
-        for (View target : targets) {
-            target.animate().cancel();
-            target.setTranslationX(offset);
-            target.setAlpha(0.25f);
-            target.animate()
-                    .translationX(0f)
-                    .alpha(1f)
-                    .setDuration(260L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .start();
-        }
     }
 
     @Override
@@ -268,8 +237,11 @@ public class MainActivity extends PageActivity {
 
     @Override
     protected void onPause() {
+        weekStrip.removeCallbacks(weekTick);
         super.onPause();
     }
+
+    private final Runnable weekTick = this::renderWeek;
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
@@ -277,7 +249,7 @@ public class MainActivity extends PageActivity {
         outState.putString(STATE_DATE, selectedDate.toString());
     }
 
-    private void refresh() {
+    void refresh() {
         long now = System.currentTimeMillis();
         db.stopExpiredBreaks(now);
         db.autoCompletePast(now);
@@ -291,18 +263,20 @@ public class MainActivity extends PageActivity {
         refreshQuickTimerBanner();
 
         int done = 0;
-        long totalMillis = 0L;
+        int planned = 0;
+        boolean unknownPlan = false;
         for (Event event : events) {
-            if (event.completed && !event.bad) {
+            if (StudyStats.done(event)) {
                 done++;
             }
             if (Event.KIND_RANGE.equals(event.kind)) {
-                totalMillis += Math.max(0L, event.endAt - event.startAt);
+                planned += StudyStats.originalMinutes(event);
+                unknownPlan |= event.planKind.isEmpty();
             }
         }
         tvStatCount.setText(String.valueOf(events.size()));
         tvStatDone.setText(String.valueOf(done));
-        tvStatDuration.setText(TimeUtils.durationText(totalMillis));
+        tvStatDuration.setText(unknownPlan && planned == 0 ? "未知" : TimeUtils.minutesText(planned));
         tvListCount.setText(events.isEmpty() ? "暂无安排" : events.size() + " 项");
 
         updatePermissionBanner();
@@ -388,23 +362,14 @@ public class MainActivity extends PageActivity {
     private void renderWeek() {
         LocalDate monday = selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         LocalDate sunday = monday.plusDays(6);
-        List<Event> weekEvents = db.getByDateRange(monday.toString(), sunday.toString());
-        Map<String, int[]> stats = new HashMap<>();
+        long now = System.currentTimeMillis();
+        weekStrip.removeCallbacks(weekTick);
+        weekStrip.postDelayed(weekTick, 60_000L - now % 60_000L);
+        Map<String, StudyStats.DayProgress> stats = new HashMap<>();
         Set<String> dates = new HashSet<>();
-        for (Event event : weekEvents) {
-            dates.add(event.date);
-            int[] stat = stats.get(event.date);
-            if (stat == null) {
-                stat = new int[]{0, 0, 0};
-                stats.put(event.date, stat);
-            }
-            stat[2]++;
-            if (event.completed && !event.bad) {
-                stat[1]++;
-            }
-            if (Event.KIND_RANGE.equals(event.kind)) {
-                stat[0] += TimeUtils.minutesBetween(event.startAt, event.endAt);
-            }
+        for (Event event : db.getRecords(monday.toString(), sunday.toString())) {
+            if (event.movedTo == 0) dates.add(event.date);
+            stats.computeIfAbsent(event.date, k -> new StudyStats.DayProgress()).add(event, now);
         }
 
         weekStrip.removeAllViews();
@@ -433,12 +398,10 @@ public class MainActivity extends PageActivity {
                 weekday.setText(TimeUtils.weekShort(date));
             }
             day.setText(String.valueOf(date.getDayOfMonth()));
-            int[] stat = stats.get(date.toString());
-            int planMinutes = stat == null ? 0 : stat[0];
-            int doneCount = stat == null ? 0 : stat[1];
-            int totalCount = stat == null ? 0 : stat[2];
-            tvPlan.setText("计划" + TimeUtils.compactMinutes(planMinutes));
-            tvRate.setText(totalCount == 0 ? "完成--" : "完成" + Math.round(doneCount * 100.0 / totalCount) + "%");
+            StudyStats.DayProgress stat = stats.getOrDefault(date.toString(), new StudyStats.DayProgress());
+            tvPlan.setText(stat.unknown && stat.elapsed == 0
+                    ? "计划未知" : "计划" + TimeUtils.compactMinutes(stat.elapsed));
+            tvRate.setText("已完" + stat.rate());
 
             if (date.equals(selectedDate)) {
                 item.setBackgroundResource(R.drawable.bg_day_selected);
@@ -456,7 +419,8 @@ public class MainActivity extends PageActivity {
                 tvRate.setTextColor(getColor(R.color.ink_soft));
             }
             dot.setVisibility(dates.contains(date.toString()) ? View.VISIBLE : View.INVISIBLE);
-            item.setContentDescription(TimeUtils.dateFull(date));
+            item.setContentDescription(TimeUtils.dateFull(date) + "，已过计划 " + stat.elapsed
+                    + " 分钟，实际完成 " + stat.credited + " 分钟，占比 " + stat.rate());
             item.setOnClickListener(v -> selectDate(date));
             weekStrip.addView(item);
         }
@@ -530,21 +494,24 @@ public class MainActivity extends PageActivity {
                 tvTitle.setTextColor(getColor(R.color.red_dark));
             } else if (done) {
                 card.setBackgroundResource(R.drawable.bg_card_done);
-                tvTitle.setTextColor(getColor(R.color.ink_mute));
+                int muted = getColor(R.color.ink_mute);
+                tvTitle.setTextColor(muted);
+                tvStart.setTextColor(muted);
+                tvEnd.setTextColor(muted);
+                tvNote.setTextColor(muted);
             } else {
                 card.setBackgroundResource(R.drawable.bg_card);
                 tvTitle.setTextColor(getColor(R.color.ink));
             }
 
-            if (study) {
+            if (study && event.completed) {
                 ratioWrap.setVisibility(View.VISIBLE);
-                int effectivePlan = TimeUtils.effectivePlannedStudyMinutes(event, now);
-                if (event.bad) {
-                    tvRatio.setText("0%");
+                if (event.bad && !event.reviewed) {
+                    tvRatio.setText("--");
                     tvRatio.setTextColor(getColor(R.color.red_dark));
                     tvRatioLabel.setText("认真占比 ›");
                 } else if (event.reviewed) {
-                    tvRatio.setText(TimeUtils.ratioText(event.actualStudyMinutes, effectivePlan));
+                    tvRatio.setText(StudyStats.focusRatio(event, event.actualStudyMinutes, now));
                     tvRatio.setTextColor(getColor(event.completed ? R.color.ink_soft : R.color.primary_dark));
                     tvRatioLabel.setText("认真占比 ›");
                 } else {
@@ -565,7 +532,7 @@ public class MainActivity extends PageActivity {
                 ratioWrap.setOnClickListener(null);
             }
 
-            boolean showReminder = !point && event.remind && !event.completed && !event.bad;
+            boolean showReminder = !point && event.remind && !event.completed && !event.bad && now < event.startAt;
             if (showReminder) {
                 tvReminderTag.setVisibility(View.VISIBLE);
                 if (event.leadMinutes <= 0) {
@@ -593,17 +560,28 @@ public class MainActivity extends PageActivity {
                     meta = event.timerMode ? "计时闹钟" : "定时闹钟";
                 }
             } else if (!event.completed && study && event.studyStartedAt > 0 && event.timerActive) {
-                meta = "计时中 · 点击管理";
+                meta = event.studyStartedAt < event.planStartAt ? "提前开始 · 计时中" : "计时中 · 点击管理";
                 metaBg = R.drawable.bg_reminder_tag;
                 metaColor = getColor(R.color.primary_dark);
+            } else if (study && !event.completed && event.startAt <= now && now < event.endAt) {
+                meta = "未开始 · 点击确认开始";
+                metaBg = R.drawable.bg_reminder_tag;
+                metaColor = getColor(R.color.primary_dark);
+            } else if (otherRange && !event.completed && event.startAt < event.planStartAt) {
+                meta = "提前开始 · 进行中";
             } else if (event.completed && otherRange && event.actualDoingMinutes > 0) {
                 meta = "实际做了 " + TimeUtils.minutesText(event.actualDoingMinutes);
-            } else if (event.completed && study && !event.reviewed) {
+            } else if (StudyStats.needsReview(event)) {
                 meta = "待复盘";
+            } else if (StudyStats.failed(event)) {
+                meta = "未完成 · 认真学习 0 分钟";
+                metaBg = R.drawable.bg_tag_red;
+                metaColor = getColor(R.color.red_dark);
             } else if (event.completed && study && event.reviewed) {
                 String breakText = TimeUtils.totalBreakSeconds(event, now) > 0
                         ? " · 休息" + TimeUtils.minutesText(TimeUtils.breakMinutes(event, now)) : "";
-                meta = "认真学习 " + TimeUtils.minutesText(event.actualStudyMinutes) + breakText;
+                meta = (event.endAt < event.planEndAt ? "提前结束 · " : "")
+                        + "认真学习 " + TimeUtils.minutesText(event.actualStudyMinutes) + breakText;
             } else if (event.completed && otherRange) {
                 meta = "已自动完成";
             }
@@ -624,22 +602,21 @@ public class MainActivity extends PageActivity {
             card.setSwipeListener(new SwipeableCard.Listener() {
                 @Override
                 public void onSwipeLeft() {
-                    if (event.bad) {
-                        db.clearBad(event.id);
-                        db.consumeSource(event);
-                        TodoScheduler.rescheduleAll(MainActivity.this);
-                        Toast.makeText(MainActivity.this, "已恢复任务", Toast.LENGTH_SHORT).show();
+                    Event latest = db.getById(event.id);
+                    if (latest != null && latest.timerActive) {
+                        new AlertDialog.Builder(MainActivity.this)
+                                .setTitle("结束计时并退回任务？")
+                                .setMessage("本次会保留为未完成记录，仍需填写认真学习时间。")
+                                .setNegativeButton("继续计时", null)
+                                .setPositiveButton("结束并退回", (dialog, which) -> {
+                                    long now = System.currentTimeMillis();
+                                    db.stopBreak(event.id, now);
+                                    db.finishTimedEarly(event.id, now);
+                                    toggleUnfinished(event.id);
+                                }).show();
                     } else {
-                        db.markBad(event.id);
-                        if (event.sourceId > 0) {
-                            db.restoreSource(event);
-                            TodoScheduler.rescheduleAll(MainActivity.this);
-                            Toast.makeText(MainActivity.this, "已标记为几乎没完成，已回到未计划 / 待办", Toast.LENGTH_SHORT).show();
-                        } else {
-                            Toast.makeText(MainActivity.this, "已标记为几乎没完成，左滑可恢复", Toast.LENGTH_SHORT).show();
-                        }
+                        toggleUnfinished(event.id);
                     }
-                    refresh();
                 }
 
                 @Override
@@ -659,13 +636,37 @@ public class MainActivity extends PageActivity {
         }
     }
 
+    private void toggleUnfinished(long id) {
+        Event updated = db.toggleUnfinished(id);
+        if (updated != null) {
+            ReminderScheduler.scheduleEvent(this, updated);
+            TodoScheduler.rescheduleAll(this);
+            if (updated.bad) {
+                StartGateService.stop(this, id);
+                NotificationManager manager = getSystemService(NotificationManager.class);
+                manager.cancel(ReminderReceiver.notificationId(id, 2));
+                manager.cancel(ReminderReceiver.notificationId(id, 8));
+            }
+            String message = !updated.bad ? "已恢复任务"
+                    : "todo".equals(updated.sourceType) ? "已退回待办" : "已退回未计划任务";
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+            if (StudyStats.needsReview(updated)) {
+                startActivity(new Intent(this, ReviewActivity.class).putExtra(ReviewActivity.EXTRA_EVENT_ID, id));
+            }
+        }
+        refresh();
+    }
+
     private void openEvent(Event event) {
         Intent intent;
         boolean range = Event.KIND_RANGE.equals(event.kind);
         boolean point = Event.KIND_POINT.equals(event.kind);
         boolean study = Event.TYPE_STUDY.equals(event.taskType);
-        if (range && Event.TYPE_STUDY.equals(event.taskType)
-                && !event.completed && event.studyStartedAt > 0) {
+        long now = System.currentTimeMillis();
+        if (range && study && !event.completed && !event.bad && event.studyStartedAt <= 0
+                && now >= event.startAt && now < event.endAt) {
+            intent = StartGateActivity.manual(this, event.id);
+        } else if (range && study && !event.completed && event.studyStartedAt > 0) {
             intent = new Intent(this, StudyControlActivity.class);
             intent.putExtra(StudyControlActivity.EXTRA_EVENT_ID, event.id);
         } else if (range && !event.completed && event.timerMode && event.timerActive) {
@@ -734,33 +735,24 @@ public class MainActivity extends PageActivity {
             }
             new AlertDialog.Builder(this).setTitle("选择未计划任务")
                     .setItems(names, (d, i) -> {
-                        etTitle.setText(tasks.get(i).title);
+                        draft.title = tasks.get(i).title;
+                        etTitle.setText(draft.title);
                         draft.sourceType = "unplanned";
                         draft.sourceId = tasks.get(i).id;
                         draft.templateId = -1L;
                     }).show();
         });
-        common.setOnClickListener(v -> {
-            List<CommonTemplate> templates = db.getTemplates();
-            if (templates.isEmpty()) {
-                Toast.makeText(this, "请先在新建日程里保存常用任务", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String[] names = new String[templates.size()];
-            for (int i = 0; i < templates.size(); i++) {
-                CommonTemplate t = templates.get(i);
-                names[i] = t.title + (Event.TYPE_STUDY.equals(t.taskType) ? " · 学习" : " · 其他");
-            }
-            new AlertDialog.Builder(this).setTitle("选择常用任务")
-                    .setItems(names, (d, i) -> {
-                        CommonTemplate t = templates.get(i);
-                        etTitle.setText(t.title);
-                        swStudy.setChecked(Event.TYPE_STUDY.equals(t.taskType));
-                        draft.templateId = t.id;
-                        draft.sourceType = "";
-                        draft.sourceId = -1L;
-                    }).show();
-        });
+        common.setOnClickListener(v -> TemplatePicker.show(this, etTitle.getText().toString().trim(),
+                swStudy.isChecked() ? Event.TYPE_STUDY : Event.TYPE_OTHER, 0, t -> {
+                    draft.title = t.title;
+                    etTitle.setText(t.title);
+                    swStudy.setChecked(Event.TYPE_STUDY.equals(t.taskType));
+                    draft.templateId = t.id;
+                    draft.sourceType = "";
+                    draft.sourceId = -1L;
+                }, id -> {
+                    if (draft.templateId == id) draft.templateId = -1L;
+                }));
 
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("随时开始一个任务")
@@ -777,7 +769,8 @@ public class MainActivity extends PageActivity {
                         return;
                     }
                     dialog.dismiss();
-                    startQuickEvent(draft, title, swStudy.isChecked());
+                    // 手动改写标题后，原候选任务仍留在列表中。
+                    startQuickEvent(title.equals(draft.title) ? draft : new Event(), title, swStudy.isChecked());
                 }));
         dialog.show();
     }
@@ -902,7 +895,7 @@ public class MainActivity extends PageActivity {
             tvPermissionBanner.setVisibility(View.VISIBLE);
         } else if (!isOverlayAllowed()) {
             bannerAction = 3;
-            tvPermissionBanner.setText("允许显示在其他应用上层，帮助后台弹出闹钟 ›");
+            tvPermissionBanner.setText("允许显示在其他应用上层，解锁时可弹出开始确认 ›");
             tvPermissionBanner.setVisibility(View.VISIBLE);
         } else {
             bannerAction = 0;

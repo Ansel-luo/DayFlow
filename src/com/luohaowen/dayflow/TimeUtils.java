@@ -108,7 +108,12 @@ final class TimeUtils {
     }
 
     static int effectivePlannedStudyMinutes(Event event, long now) {
-        return Math.max(0, event.plannedStudyMinutes - breakMinutes(event, now));
+        int available = event.plannedStudyMinutes;
+        if (Event.KIND_RANGE.equals(event.planKind) && event.studyStartedAt > 0) {
+            // 延后与提前结束只影响本次可用时长，原计划不变。
+            available = elapsedMinutes(event.endAt - event.studyStartedAt);
+        }
+        return Math.max(0, available - breakMinutes(event, now));
     }
 
     static String mmss(long seconds) {
@@ -141,6 +146,10 @@ final class TimeUtils {
     }
 
     static int reviewLimit(Event event, long now) {
+        if (Event.KIND_RANGE.equals(event.planKind)
+                && event.studyStartedAt <= 0) {
+            return 0;
+        }
         int planned = effectivePlannedStudyMinutes(event, now);
         if (event.completed && event.timerAccumulatedMs > 0) {
             int timed = elapsedMinutes(event.timerAccumulatedMs) - breakMinutes(event, now);

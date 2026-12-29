@@ -1,6 +1,7 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -15,9 +16,28 @@ import android.widget.Toast;
 
 import java.util.Random;
 
-public class StartGateActivity extends Activity {
+public class StartGateActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
-    public static volatile boolean isVisible = false;
+    private static final String EXTRA_MANUAL = "manual";
+    static long visibleId = -1L;
+    private boolean manual;
+
+    static Intent manual(Context context, long id) {
+        return new Intent(context, StartGateActivity.class).putExtra(EXTRA_EVENT_ID, id)
+                .putExtra(EXTRA_MANUAL, true);
+    }
+
+    static Intent alarm(Context context, long id) {
+        return new Intent(context, StartGateActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_EVENT_ID, id);
+    }
+
+    static boolean canConfirm(Event event, long now, boolean manual) {
+        return event != null && StudyStats.isStudy(event) && !event.completed && !event.bad
+                && event.studyStartedAt <= 0 && event.endAt > now
+                && (manual || (!event.startDeferred && event.startAt <= now));
+    }
 
     private EventDb db;
     private long eventId = -1L;
@@ -30,7 +50,6 @@ public class StartGateActivity extends Activity {
     private Switch switchAlarm;
     private int answer;
     private boolean solved;
-    private boolean confirmed;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,11 +57,12 @@ public class StartGateActivity extends Activity {
         db = EventDb.get(this);
         eventId = getIntent().getLongExtra(EXTRA_EVENT_ID, -1L);
         event = db.getById(eventId);
-        if (event == null) {
+        manual = getIntent().getBooleanExtra(EXTRA_MANUAL, false);
+        if (!canConfirm(event, System.currentTimeMillis(), manual)) {
             finish();
             return;
         }
-        configureWindow();
+        if (!manual) configureWindow();
         setContentView(R.layout.activity_start_gate);
         ((TextView) findViewById(R.id.tvGateTaskTitle)).setText(event.title);
         ((TextView) findViewById(R.id.tvGateTaskTime)).setText(TimeUtils.rangeText(event));
@@ -53,9 +73,17 @@ public class StartGateActivity extends Activity {
         btnConfirm = findViewById(R.id.btnGateConfirm);
         switchAlarm = findViewById(R.id.switchGateAlarm);
         switchAlarm.setChecked(event.remind);
-        StartGateService.setSoundEnabled(event.remind);
+        ((View) switchAlarm.getParent()).setVisibility(manual ? View.GONE : View.VISIBLE);
+        findViewById(R.id.btnGateBack).setOnClickListener(v -> defer());
+        findViewById(R.id.btnGateLater).setOnClickListener(v -> defer());
+        if (manual) {
+            findViewById(R.id.btnGateLater).setVisibility(View.GONE);
+            ((TextView) findViewById(R.id.tvGateHint)).setText(event.startAt > System.currentTimeMillis()
+                    ? "提前开始会从确认时计时，原计划与结束时间不变。返回可取消。"
+                    : "确认后才会开始计时。返回后可再点日程卡片进入。");
+        }
         switchAlarm.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            StartGateService.setSoundEnabled(isChecked);
+            StartGateService.setSoundEnabled(eventId, isChecked);
             db.setStartRemind(eventId, isChecked);
             event.remind = isChecked;
             if (!isChecked) {
@@ -70,7 +98,8 @@ public class StartGateActivity extends Activity {
     @Override
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
-        if (intent.getLongExtra(EXTRA_EVENT_ID, -1L) != eventId) {
+        if (intent.getLongExtra(EXTRA_EVENT_ID, -1L) != eventId
+                || intent.getBooleanExtra(EXTRA_MANUAL, false) != manual) {
             setIntent(intent);
             recreate();
         }
@@ -172,24 +201,29 @@ public class StartGateActivity extends Activity {
         }
     }
 
+    private void defer() {
+        // 提前进入后返回，不取消原定开始提醒；到点后只停止开始提醒，保留结束闹钟。
+        if (db.deferStudyStart(eventId, System.currentTimeMillis())) {
+            StartGateService.stop(this, eventId);
+        }
+        finish();
+    }
+
     private void confirmStart() {
         if (!solved) {
             tvFeedback.setText("先答对题目，再点确认开始");
             return;
         }
-        confirmed = true;
-        isVisible = false;
         long now = System.currentTimeMillis();
         Event started = db.confirmStudyStart(eventId, now);
-        getSystemService(android.app.NotificationManager.class)
-                .cancel(ReminderReceiver.notificationId(eventId, 1));
-        StartGateService.stop(this);
+        StartGateService.stop(this, eventId);
         if (started != null) {
             // 学习真正从确认开始；日程的显示开始时间同步到此刻。
             ReminderScheduler.prepareCheckTimes(started);
             db.update(started);
             ReminderScheduler.scheduleEvent(this, started);
             StudyTimerActivity.showTimerNotification(this, started);
+            setResult(RESULT_OK);
             Toast.makeText(this, "学习已开始，正在后台计时", Toast.LENGTH_SHORT).show();
         }
         finish();
@@ -199,42 +233,39 @@ public class StartGateActivity extends Activity {
     protected void onResume() {
         super.onResume();
         event = db.getById(eventId);
-        if (event == null || event.completed || event.studyStartedAt > 0) {
-            // 结束时间已经让强制复盘接管，或者学习已经确认开始；不要把旧的开始页留在后面。
-            isVisible = false;
+        if (!canConfirm(event, System.currentTimeMillis(), manual)) {
             finish();
             return;
         }
-        isVisible = true;
-        applyImmersive();
+        visibleId = eventId;
+        StartGateService.gateVisible(event);
+        if (!manual) applyImmersive();
     }
 
     @Override
     protected void onPause() {
-        if (!confirmed) {
-            isVisible = false;
-        }
+        if (visibleId == eventId) visibleId = -1L;
         super.onPause();
     }
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
+        if (hasFocus && !manual) {
             applyImmersive();
         }
     }
 
     @Override
     public void onBackPressed() {
-        Toast.makeText(this, "先答对题目并确认开始。", Toast.LENGTH_SHORT).show();
+        defer();
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        if (!manual && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
                 || keyCode == KeyEvent.KEYCODE_VOLUME_UP
-                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE)) {
             return true;
         }
         return super.onKeyDown(keyCode, event);

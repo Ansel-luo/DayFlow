@@ -6,7 +6,7 @@ final class StudyWindow {
     long next = Long.MAX_VALUE;
 
     void include(Event event, long now) {
-        if (event.completed || event.deletedAt != 0 || !Event.TYPE_STUDY.equals(event.taskType)) {
+        if (event.bad || event.completed || event.deletedAt != 0 || !Event.TYPE_STUDY.equals(event.taskType)) {
             return;
         }
         if (Event.KIND_RANGE.equals(event.kind)) {

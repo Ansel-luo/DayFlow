@@ -107,7 +107,7 @@ public class NightPlanService extends Service {
         PendingIntent pending = planPendingIntent();
         return new Notification.Builder(this, DayFlowApp.CHANNEL_FORCE_SERVICE)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("夜间计划进行中")
+                .setContentTitle("夜间复盘与计划")
                 .setContentText("完成明天计划后才会停止闹钟")
                 .setColor(getColor(R.color.red_dark))
                 .setCategory(Notification.CATEGORY_ALARM)
@@ -115,7 +115,7 @@ public class NightPlanService extends Service {
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setContentIntent(pending)
-                .addAction(0, "去安排", pending)
+                .addAction(0, "查看进度", pending)
                 .build();
     }
 
@@ -123,10 +123,10 @@ public class NightPlanService extends Service {
         PendingIntent pending = planPendingIntent();
         Notification notification = new Notification.Builder(this, DayFlowApp.CHANNEL_FORCE_REVIEW)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("晚上好，该安排明天的计划了")
+                .setContentTitle("晚上好，先复盘今天，再安排明天")
                 .setContentText("完成明天计划后闹钟才会停止")
                 .setStyle(new Notification.BigTextStyle().bigText(
-                        "现在是夜间强制规划时间。请先处理被打断的任务，再完成明天的计划；完成后闹钟才会停止。"))
+                        "请先处理打断并确认今日复盘。完成明天的计划后停止闹钟。"))
                 .setColor(getColor(R.color.red_dark))
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -134,7 +134,7 @@ public class NightPlanService extends Service {
                 .setAutoCancel(false)
                 .setContentIntent(pending)
                 .setFullScreenIntent(pending, true)
-                .addAction(0, "去安排", pending)
+                .addAction(0, "查看进度", pending)
                 .build();
         NotificationManager manager =
                 (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);

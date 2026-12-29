@@ -87,6 +87,19 @@
                 android:textSize="16sp" />
 
             <TextView
+                android:id="@+id/btnDetachSource"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:layout_marginBottom="8dp"
+                android:gravity="center"
+                android:background="@drawable/bg_button_outline_strong"
+                android:stateListAnimator="@animator/action_press"
+                android:textColor="@color/primary_dark"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <TextView
                 style="@style/FieldLabel"
                 android:text="@string/label_title" />
 
@@ -106,7 +119,7 @@
                     android:hint="@string/hint_title"
                     android:imeOptions="actionNext"
                     android:inputType="textCapSentences"
-                    android:maxLength="80"
+                    android:maxLength="100"
                     android:maxLines="2"
                     android:minHeight="54dp"
                     android:paddingStart="16dp"
@@ -269,7 +282,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="打开后这个学习定时闹钟只响一次并自动完成；关闭则使用计时闹钟。"
+                        android:text="开启后到点提醒并自动完成，关闭后到点开始计时。"
                         android:textColor="@color/ink_mute"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -450,6 +463,18 @@
                         android:showText="false" />
                 </LinearLayout>
 
+                <Switch
+                    android:id="@+id/switchLockMinute"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:switchPadding="10dp"
+                    android:text="首分钟锁定响铃\n最大闹钟音量，60 秒后自动停止"
+                    android:textColor="@color/ink"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
                 <LinearLayout
                     android:id="@+id/leadGroup"
                     android:layout_width="match_parent"
@@ -598,22 +623,48 @@
                 android:padding="16dp"
                 android:textColor="@color/ink"
                 android:textColorHint="@color/ink_mute"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/btnSave"
-                android:layout_width="match_parent"
-                android:layout_height="56dp"
-                android:layout_marginTop="24dp"
-                android:background="@drawable/bg_button_primary"
-                android:clickable="true"
-                android:elevation="2dp"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:text="@string/save_event"
-                android:textColor="@color/white"
                 android:textSize="16sp" />
+
         </LinearLayout>
     </ScrollView>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp">
+
+        <TextView
+            android:id="@+id/btnEarlyStart"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/bg_button_outline_strong"
+            android:stateListAnimator="@animator/action_press"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="提前开始"
+            android:textColor="@color/primary_dark"
+            android:textSize="16sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnSave"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_button_primary"
+            android:stateListAnimator="@animator/action_press"
+            android:clickable="true"
+            android:elevation="2dp"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:text="@string/save_event"
+            android:textColor="@color/white"
+            android:textSize="16sp" />
+    </LinearLayout>
 </LinearLayout>

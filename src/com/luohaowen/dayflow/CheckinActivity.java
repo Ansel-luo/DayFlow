@@ -1,6 +1,5 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.NotificationManager;
 import android.content.Intent;
 import android.os.Build;
@@ -12,7 +11,7 @@ import android.view.WindowManager;
 import android.widget.TextView;
 import android.widget.Toast;
 
-public class CheckinActivity extends Activity {
+public class CheckinActivity extends ThemedActivity {
     public static volatile boolean isVisible = false;
     public static volatile long visibleEventId = -1L;
     public static final String EXTRA_EVENT_ID = "event_id";
@@ -106,10 +105,9 @@ public class CheckinActivity extends Activity {
 
     private void windowColor() {
         Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        window.getDecorView().setSystemUiVisibility(WallpaperSettings.isDark(this)
+                ? View.SYSTEM_UI_FLAG_VISIBLE
+                : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void answer(boolean yes) {

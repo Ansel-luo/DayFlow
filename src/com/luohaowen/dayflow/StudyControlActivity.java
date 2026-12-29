@@ -1,12 +1,9 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.View;
-import android.view.Window;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -14,7 +11,7 @@ import android.widget.Toast;
  * 主界面日程卡片中间点进来的“认真学习”控制页。
  * 负责延后、手动结束、休息，以及跳转到纯计时页 / 认真学习复盘页。
  */
-public class StudyControlActivity extends Activity {
+public class StudyControlActivity extends ThemedActivity {
     public static final String EXTRA_EVENT_ID = "event_id";
 
     private EventDb db;
@@ -38,7 +35,6 @@ public class StudyControlActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_study_control);
         db = EventDb.get(this);
         eventId = getIntent().getLongExtra(EXTRA_EVENT_ID, -1L);
@@ -60,14 +56,6 @@ public class StudyControlActivity extends Activity {
         refresh();
     }
 
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-    }
-
     private void refresh() {
         event = db.getById(eventId);
         if (event == null) {
@@ -80,7 +68,9 @@ public class StudyControlActivity extends Activity {
         }
         long now = System.currentTimeMillis();
         tvTaskTitle.setText(event.title);
-        tvTaskTime.setText(TimeUtils.rangeText(event));
+        tvTaskTime.setText("实际 " + TimeUtils.rangeText(event)
+                + (StudyStats.originalMinutes(event) > 0 ? "\n原计划 " + TimeUtils.timeText(event.planStartAt)
+                        + " – " + TimeUtils.timeText(event.planEndAt) : ""));
         boolean running = event.timerStartedAt > 0;
         long elapsed = TimeUtils.timerElapsedMs(event, now) / 1000L;
         tvState.setText((running ? "计时中" : "计时已暂停") + " · 已计时 " + TimeUtils.mmss(elapsed));

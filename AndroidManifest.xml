@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -61,6 +62,11 @@
             android:screenOrientation="portrait" />
 
         <activity
+            android:name=".DayReviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".StatsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
@@ -99,6 +105,7 @@
 
         <activity
             android:name=".NightPlanActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="portrait" />
@@ -159,6 +166,11 @@
 
         <service
             android:name=".NightPlanService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".PointAlarmService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 

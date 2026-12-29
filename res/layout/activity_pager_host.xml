@@ -5,21 +5,30 @@
     android:background="@color/bg"
     android:orientation="vertical">
 
-    <com.luohaowen.dayflow.PagedScrollView
-        android:id="@+id/homePager"
+    <!-- 首次布局时由可视区域接收焦点，避免系统自动滚向屏外的待办输入框。 -->
+    <FrameLayout
+        android:id="@+id/homePagerViewport"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:fillViewport="true"
-        android:overScrollMode="never"
-        android:scrollbars="none">
+        android:focusableInTouchMode="true"
+        android:importantForAccessibility="no">
 
-        <LinearLayout
-            android:id="@+id/homePagerPages"
-            android:layout_width="wrap_content"
+        <com.luohaowen.dayflow.PagedScrollView
+            android:id="@+id/homePager"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="horizontal" />
-    </com.luohaowen.dayflow.PagedScrollView>
+            android:fillViewport="true"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/homePagerPages"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal" />
+        </com.luohaowen.dayflow.PagedScrollView>
+    </FrameLayout>
 
     <include
         layout="@layout/view_bottom_nav"

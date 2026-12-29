@@ -1,10 +1,8 @@
 package com.luohaowen.dayflow;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.view.Window;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -12,7 +10,7 @@ import android.widget.Toast;
 import java.time.LocalDate;
 import java.util.List;
 
-public class TrashActivity extends Activity {
+public class TrashActivity extends ThemedActivity {
     private static final int MODE_EVENT = 0;
     private static final int MODE_UNPLANNED = 1;
     private static final int MODE_TODO = 2;
@@ -29,7 +27,6 @@ public class TrashActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        configureWindow();
         setContentView(R.layout.activity_trash);
         db = EventDb.get(this);
         container = findViewById(R.id.trashContainer);
@@ -43,14 +40,6 @@ public class TrashActivity extends Activity {
         tvTabUnplanned.setOnClickListener(v -> switchMode(MODE_UNPLANNED));
         tvTabTodo.setOnClickListener(v -> switchMode(MODE_TODO));
         updateTabs();
-    }
-
-    private void configureWindow() {
-        Window window = getWindow();
-        window.setStatusBarColor(getColor(R.color.bg));
-        window.setNavigationBarColor(getColor(R.color.bg));
-        window.getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     private void switchMode(int newMode) {

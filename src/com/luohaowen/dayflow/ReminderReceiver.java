@@ -58,7 +58,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         }
 
         Event event = EventDb.get(context).getById(eventId);
-        if (event == null) {
+        if (event == null || event.bad) {
             return;
         }
         DayFlowApp.ensureChannels(context);
@@ -74,7 +74,7 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     private void handleStart(Context context, Event event, NotificationManager manager) {
-        if (event.completed || event.timerActive || (Event.KIND_RANGE.equals(event.kind)
+        if (event.completed || event.startDeferred || event.timerActive || (Event.KIND_RANGE.equals(event.kind)
                 && event.endAt <= System.currentTimeMillis())) {
             return;
         }
@@ -86,6 +86,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (point) {
             EventDb.get(context).setCompleted(event.id, true);
             event.completed = true;
+            if (startLockedAlarm(context, event)) return;
         } else if (Event.TYPE_STUDY.equals(event.taskType)) {
             handleStartGate(context, event);
             return;
@@ -123,6 +124,17 @@ public class ReminderReceiver extends BroadcastReceiver {
         manager.notify(notificationId(event.id, 1), builder.build());
         if (alarm) {
             launchAlarm(context, open);
+        }
+    }
+
+    private boolean startLockedAlarm(Context context, Event event) {
+        if (!event.lockAlarmMinute || !event.remind) return false;
+        try {
+            launchAlarm(context, PointAlarmService.start(context, event));
+            return true;
+        } catch (RuntimeException denied) {
+            // 系统未允许启动前台服务时仍投递普通闹钟。
+            return false;
         }
     }
 
@@ -169,32 +181,16 @@ public class ReminderReceiver extends BroadcastReceiver {
     }
 
     private void handleStartGate(Context context, Event event) {
-        if (event.completed) {
-            return;
-        }
-        Intent open = new Intent(context, StartGateActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                .putExtra(StartGateActivity.EXTRA_EVENT_ID, event.id);
-        DndScheduler.sync(context);
-        StartGateService.setSoundEnabled(event.remind);
+        if (!StartGateActivity.canConfirm(event, System.currentTimeMillis(), false)
+                || StartGateService.running(event.id)) return;
         try {
             StartGateService.startForce(context, event.id);
         } catch (RuntimeException denied) {
-            PendingIntent pending = PendingIntent.getActivity(context, notificationId(event.id, 1), open,
-                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            String channel = event.remind ? DayFlowApp.CHANNEL_START : DayFlowApp.CHANNEL_FORCE_REVIEW;
             context.getSystemService(NotificationManager.class).notify(notificationId(event.id, 1),
-                    new Notification.Builder(context, channel)
-                            .setSmallIcon(R.drawable.ic_notification)
-                            .setCategory(Notification.CATEGORY_ALARM)
-                            .setContentTitle(event.title)
-                            .setContentText("学习时间到了，请确认开始")
-                            .setAutoCancel(true)
-                            .setContentIntent(pending)
-                            .setFullScreenIntent(pending, true).build());
+                    StartGateService.notification(context, event));
         }
-        launchAlarm(context, open);
+        launchAlarm(context, StartGateActivity.alarm(context, event.id));
+        DndScheduler.sync(context);
     }
 
     private void handleStudyTimerStart(Context context, Event event, NotificationManager manager) {
@@ -207,7 +203,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             return;
         }
         StudyTimerActivity.showTimerNotification(context, event);
-        if (!event.remind) {
+        if (!event.remind || startLockedAlarm(context, event)) {
             return;
         }
         Intent open = new Intent(context, StudyTimerActivity.class)
@@ -247,7 +243,7 @@ public class ReminderReceiver extends BroadcastReceiver {
             db.finishTimedEarly(event.id, now);
             Event finished = db.getById(event.id);
             ReminderScheduler.cancelAll(context, event.id);
-            StartGateService.stop(context);
+            StartGateService.stop(context, event.id);
             CheckinService.stop(context);
             if (manager != null) {
                 manager.cancel(notificationId(event.id, 8));
@@ -272,7 +268,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         }
         boolean study = Event.TYPE_STUDY.equals(event.taskType);
         boolean timed = study || event.timerMode || event.timerActive || event.studyStartedAt > 0;
-        if (timed) {
+        if (timed && !event.completed) {
             Event finalized = db.finalizeTimedAtEnd(event.id, now);
             if (finalized != null) {
                 event = finalized;
@@ -284,7 +280,7 @@ public class ReminderReceiver extends BroadcastReceiver {
 
         if (study && !event.reviewed) {
             // 到了结束时间还在开始确认页/抽查页的，先把它们停掉，让强制复盘接管。
-            StartGateService.stop(context);
+            StartGateService.stop(context, event.id);
             CheckinService.stop(context);
             requestReview(context, event);
             return;
@@ -318,13 +314,12 @@ public class ReminderReceiver extends BroadcastReceiver {
                 .setContentText(study
                         ? "认真学习 " + TimeUtils.minutesText(event.actualStudyMinutes)
                         + " / 上限 " + TimeUtils.minutesText(
-                        TimeUtils.effectivePlannedStudyMinutes(event, System.currentTimeMillis()))
+                        TimeUtils.reviewLimit(event, System.currentTimeMillis()))
                         : "到点自动完成，点击填写实际做了多久")
                 .setStyle(new Notification.BigTextStyle().bigText(
                         event.title + "\n" + TimeUtils.rangeText(event)
                                 + (study ? "\n认真学习占比 "
-                                + TimeUtils.ratioText(event.actualStudyMinutes,
-                                TimeUtils.effectivePlannedStudyMinutes(event, System.currentTimeMillis()))
+                                + StudyStats.focusRatio(event, event.actualStudyMinutes, now)
                                 : "\n其他任务不计入学习统计；点击填写实际用时。")))
                 .setColor(context.getColor(R.color.primary))
                 .setCategory(Notification.CATEGORY_ALARM)
