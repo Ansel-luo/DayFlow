@@ -61,7 +61,7 @@ public class ReviewActivity extends ThemedActivity {
         force = getIntent().getBooleanExtra(EXTRA_FORCE, false);
         db.stopExpiredBreaks(System.currentTimeMillis());
         event = db.getById(eventId);
-        if (event == null) {
+        if (event == null || (force && event.reviewed)) {
             finish();
             return;
         }
@@ -130,11 +130,12 @@ public class ReviewActivity extends ThemedActivity {
         TextView tvCheck = findViewById(R.id.tvCheckSummary);
         TextView tvQuestion = findViewById(R.id.tvQuestion);
 
-        if (study) {
-            int original = StudyStats.originalMinutes(event);
-            tvPlan.setText(original > 0 ? "原计划 " + TimeUtils.timeText(event.planStartAt) + " – "
+        int original = StudyStats.originalMinutes(event);
+        tvPlan.setText(original > 0 ? "原计划 " + TimeUtils.timeText(event.planStartAt) + " – "
                     + TimeUtils.timeText(event.planEndAt) + " · " + TimeUtils.minutesText(original)
-                    : event.planKind.isEmpty() ? "旧版记录 · 原计划未知" : "无固定时长 · 只统计认真学习占比");
+                : event.planKind.isEmpty() ? "旧版记录 · 原计划未知"
+                : study ? "无固定时长 · 只统计认真学习占比" : "无固定计划时长");
+        if (study) {
             if (event.checkYes + event.checkNo > 0) {
                 tvCheck.setText("随机抽查：在认真学习 " + event.checkYes + " 次 · 没认真 " + event.checkNo + " 次");
             } else {
@@ -182,8 +183,6 @@ public class ReviewActivity extends ThemedActivity {
                 }
             }
         } else {
-            tvPlan.setText("计划时长：" + TimeUtils.minutesText(
-                    TimeUtils.minutesBetween(event.startAt, event.endAt)));
             tvCheck.setVisibility(View.GONE);
             tvQuestion.setText("这件事实际做了多少分钟？");
             tvReviewHint.setText("这里只记录实际做了多久，不计入学习时长和认真学习占比。");
@@ -361,7 +360,8 @@ public class ReviewActivity extends ThemedActivity {
                 updateRatioPreview();
                 return;
             }
-            boolean clearBad = !latest.bad || minutes > 0;
+            // 左滑退回后仍须结算本次计时，填写部分用时不会再次移除待办。
+            boolean clearBad = !latest.bad || (latest.reviewed && minutes > 0);
             db.updateStudyReview(eventId, minutes, clearBad);
             if (clearBad) {
                 db.consumeSource(latest);
@@ -401,20 +401,23 @@ public class ReviewActivity extends ThemedActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 锁屏全屏通知、直接唤起和首页补复盘可能同时到达，只结算一次。
+        Event latest = db.getById(eventId);
+        if (latest == null || (requiresReview() && latest.reviewed)) {
+            finish();
+            return;
+        }
+        event = latest;
         isVisible = true;
         if (force) {
             applyImmersive();
             ensureForceAlarmRunning();
             cancelForceBanners();
         } else {
-            Event latest = db.getById(eventId);
-            if (latest != null) {
-                event = latest;
-                study = Event.TYPE_STUDY.equals(event.taskType) && !Event.KIND_POINT.equals(event.kind);
-                updateBreakUi();
-                updateRatioPreview();
-                updateInterruptButton();
-            }
+            study = StudyStats.isStudy(event);
+            updateBreakUi();
+            updateRatioPreview();
+            updateInterruptButton();
         }
     }
 

@@ -68,7 +68,9 @@ public class StudyControlActivity extends ThemedActivity {
         }
         long now = System.currentTimeMillis();
         tvTaskTitle.setText(event.title);
-        tvTaskTime.setText(TimeUtils.rangeText(event));
+        tvTaskTime.setText("实际 " + TimeUtils.rangeText(event)
+                + (StudyStats.originalMinutes(event) > 0 ? "\n原计划 " + TimeUtils.timeText(event.planStartAt)
+                        + " – " + TimeUtils.timeText(event.planEndAt) : ""));
         boolean running = event.timerStartedAt > 0;
         long elapsed = TimeUtils.timerElapsedMs(event, now) / 1000L;
         tvState.setText((running ? "计时中" : "计时已暂停") + " · 已计时 " + TimeUtils.mmss(elapsed));

@@ -23,11 +23,13 @@ final class CalendarUi {
         ((TextView) card.findViewById(R.id.tvPlanRate)).setText(stats.completion());
         ((TextView) card.findViewById(R.id.tvFocusRate)).setText(stats.concentration());
         ((TextView) card.findViewById(R.id.tvPlanFractions)).setText(
-                stats.credited + " / " + stats.planned + " 分钟");
+                stats.planned > 0 ? stats.credited + " / " + stats.planned + " 分钟"
+                        : stats.scheduled > 0 ? "待结算" : stats.legacy > 0 ? "原计划未知" : "无固定计划");
         ((TextView) card.findViewById(R.id.tvFocusFractions)).setText(
-                stats.timedFocused + " / " + stats.available + " 分钟");
-        String info = "认真 " + TimeUtils.minutesText(stats.focused)
-                + "  ·  未完成 " + stats.failed + "  ·  改期 " + stats.moved;
+                stats.available > 0 ? stats.timedFocused + " / " + stats.available + " 分钟" : "暂无净计时");
+        String info = "已排学习 " + (stats.scheduled > 0 ? TimeUtils.minutesText(stats.scheduled) : stats.scheduleText())
+                + "  ·  认真 " + TimeUtils.minutesText(stats.focused)
+                + "\n未完成 " + stats.failed + "  ·  改期 " + stats.moved;
         if (stats.pending > 0) info += "\n待填学习时间 " + stats.pending + " 项";
         if (stats.legacy > 0) info += "\n旧版 " + stats.legacy + " 项原计划未知，未计入完成率";
         ((TextView) card.findViewById(R.id.tvStatsContext)).setText(info);
@@ -51,7 +53,7 @@ final class CalendarUi {
             }
         }
         bindSummary(summary, total);
-        hint.setText("原计划按已结算任务计算，净计时扣除暂停和休息。"
+        hint.setText("计划完成率 = 已兑现分钟 ÷ 已结算的原计划分钟。每项按认真学习时间计，最多算到原计划时长。\n已排学习含未到期的范围学习。净计时扣除暂停和休息。"
                 + (year ? "" : "\n点击日期查看当天全部记录"));
         Context context = container.getContext();
         LayoutInflater inflater = LayoutInflater.from(context);
@@ -153,7 +155,7 @@ final class CalendarUi {
             tvPlan.setVisibility(View.VISIBLE);
             tvActual.setVisibility(View.VISIBLE);
             tvRatio.setVisibility(View.VISIBLE);
-            tvPlan.setText("计" + TimeUtils.compactMinutes(stat.planned));
+            tvPlan.setText("计" + stat.scheduleText());
             tvActual.setText("实" + TimeUtils.compactMinutes(stat.focused));
             tvRatio.setText("完" + stat.completion() + "\n专" + stat.concentration());
         } else {
@@ -192,7 +194,7 @@ final class CalendarUi {
                 }
                 StudyStats stat = monthly.getOrDefault(month, new StudyStats());
                 ((TextView) card.findViewById(R.id.tvMonthTitle)).setText(month + "月");
-                ((TextView) card.findViewById(R.id.tvMonthPlan)).setText("计 " + TimeUtils.compactMinutes(stat.planned));
+                ((TextView) card.findViewById(R.id.tvMonthPlan)).setText("计 " + stat.scheduleText());
                 ((TextView) card.findViewById(R.id.tvMonthActual)).setText("实 " + TimeUtils.compactMinutes(stat.focused));
                 ((TextView) card.findViewById(R.id.tvMonthRatio)).setText(
                         "完成 " + stat.completion() + "\n认真 " + stat.concentration());

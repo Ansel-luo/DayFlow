@@ -1,7 +1,6 @@
 package com.luohaowen.dayflow;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -121,7 +120,7 @@ public class StatsActivity extends PageActivity {
         render();
     }
 
-    private void render() {
+    void render() {
         calendarContainer.removeAllViews();
         statsContainer.removeAllViews();
         if (mode == MODE_COMMON) {
@@ -175,7 +174,7 @@ public class StatsActivity extends PageActivity {
     private void renderCommon() {
         List<CommonTemplate> templates = db.getTemplates();
         if (templates.isEmpty()) {
-            tvStatsHint.setText("还没有常用事件。\n在新建日程页的标题右边点「常用」，可以把当前标题、类型和时长存成常用事件。");
+            tvStatsHint.setText("还没有常用任务。\n在新建日程或随时开始中点击「常用任务」即可新建。");
             return;
         }
         tvStatsHint.setText("累计统计 · 点击常用任务查看详情");
@@ -208,16 +207,7 @@ public class StatsActivity extends PageActivity {
     }
 
     private void confirmDeleteTemplate(final CommonTemplate template) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除常用事件？")
-                .setMessage("「" + template.title + "」删除后，新建日程时不再出现；已创建日程的数据保留。")
-                .setPositiveButton("删除", (dialog, which) -> {
-                    db.deleteTemplate(template.id);
-                    Toast.makeText(this, "已删除常用事件", Toast.LENGTH_SHORT).show();
-                    render();
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        TemplatePicker.confirmDelete(this, template, this::render);
     }
 
     private void addRow(String title, String sub, String ratio, boolean highlight,

@@ -47,7 +47,8 @@ public class DayReviewActivity extends ThemedActivity {
             list.addView(row);
         }
         CalendarUi.bindSummary(host.findViewById(R.id.summaryCard), stats);
-        String detail = "晚开始 " + TimeUtils.minutesText(stats.lateMinutes)
+        String detail = "早开始 " + TimeUtils.minutesText(stats.earlyMinutes)
+                + "   ·   晚开始 " + TimeUtils.minutesText(stats.lateMinutes)
                 + "   ·   休息 " + TimeUtils.minutesText(stats.breakMinutes)
                 + "\n被打断 " + stats.interruptions + " 项";
         if (stats.interruptMs > 0) detail += "   ·   打断计时 " + TimeUtils.durationText(stats.interruptMs);
@@ -99,8 +100,9 @@ public class DayReviewActivity extends ThemedActivity {
                     && (e.movedTo == 0 || e.movedAt >= e.startAt)) {
                 text.append("\n未确认开始");
             }
-        } else if (e.completed) {
-            text.append("\n已完成");
+        } else {
+            if (e.startAt < e.planStartAt) text.append("\n提前开始 ").append(TimeUtils.timeText(e.startAt));
+            if (e.completed && !e.bad) text.append("\n已完成");
             if (e.actualDoingMinutes > 0) text.append(" · 用时 ").append(TimeUtils.minutesText(e.actualDoingMinutes));
         }
         if (e.checkYes + e.checkNo > 0) {

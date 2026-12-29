@@ -18,6 +18,7 @@ class AlarmTone {
     private boolean running;
     private int maxVolume;
     private int targetVolume;
+    private boolean atMax;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -26,7 +27,7 @@ class AlarmTone {
                 return;
             }
             applyVolume();
-            handler.postDelayed(this, 800L);
+            handler.postDelayed(this, atMax ? 250L : 800L);
         }
     };
 
@@ -36,10 +37,15 @@ class AlarmTone {
     }
 
     void start(String soundUri) {
+        start(soundUri, false);
+    }
+
+    void start(String soundUri, boolean atMax) {
         if (running) {
             return;
         }
         running = true;
+        this.atMax = atMax;
         if (audioManager != null) {
             AudioAttributes attributes = DayFlowApp.alarmAttributes();
             focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -48,7 +54,8 @@ class AlarmTone {
             audioManager.requestAudioFocus(focusRequest);
             maxVolume = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM));
             int current = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
-            targetVolume = Math.min(maxVolume, Math.max(current, Math.max(1, (int) (maxVolume * 0.35f))));
+            targetVolume = atMax ? maxVolume : Math.min(maxVolume, Math.max(current, Math.max(1, (int) (maxVolume * 0.35f))));
+            if (atMax) applyVolume();
         }
         Uri uri = DayFlowApp.defaultAlarmUri();
         if (soundUri != null && !soundUri.trim().isEmpty()) {

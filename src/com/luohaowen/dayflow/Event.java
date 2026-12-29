@@ -56,6 +56,8 @@ public class Event {
     public boolean interruptResolved;
     public String interruptKind = "";
     public boolean timerMode;
+    public boolean lockAlarmMinute;
+    public boolean startDeferred;
     public boolean timerActive;
     public long timerStartedAt;
     public long timerAccumulatedMs;

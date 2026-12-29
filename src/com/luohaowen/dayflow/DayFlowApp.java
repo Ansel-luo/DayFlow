@@ -1,6 +1,7 @@
 package com.luohaowen.dayflow;
 
 import android.app.Application;
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
@@ -12,6 +13,8 @@ import android.provider.Settings;
 
 public class DayFlowApp extends Application {
     public static final String CHANNEL_ID = "schedule_reminders";
+    static final String CHANNEL_LOCKED = "point_locked_minute_v1";
+    static final String CHANNEL_GATE = "study_start_gate_v1";
     public static final String CHANNEL_START = "start_alarm_v2";
     public static final String CHANNEL_FORCE_REVIEW = "force_review_v2";
     public static final String CHANNEL_FORCE_SERVICE = "force_review_service_v2";
@@ -37,6 +40,8 @@ public class DayFlowApp extends Application {
             return;
         }
 
+        createAlarmChannel(manager, CHANNEL_GATE, "学习开始确认", "到点弹出学习确认，响铃由每个任务单独控制");
+        createAlarmChannel(manager, CHANNEL_LOCKED, "一分钟定时闹钟", "首分钟以最大闹钟音量持续响铃");
         if (manager.getNotificationChannel(CHANNEL_START) == null) {
             NotificationChannel channel = new NotificationChannel(
                     CHANNEL_START,
@@ -133,6 +138,18 @@ public class DayFlowApp extends Application {
             channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
             manager.createNotificationChannel(channel);
         }
+    }
+
+    // 铃声由对应的前台服务播放，避免通知渠道再播放一遍系统铃声。
+    private static void createAlarmChannel(NotificationManager manager, String id, String name, String description) {
+        if (manager.getNotificationChannel(id) != null) return;
+        NotificationChannel channel = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription(description);
+        channel.setSound(null, alarmAttributes());
+        channel.enableVibration(true);
+        channel.setVibrationPattern(new long[]{0L, 180L});
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(channel);
     }
 
     public static Uri defaultAlarmUri() {

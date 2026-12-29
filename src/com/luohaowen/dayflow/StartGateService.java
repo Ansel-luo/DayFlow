@@ -6,240 +6,117 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.os.SystemClock;
 
 public class StartGateService extends Service {
-    public static final String ACTION_START = "com.luohaowen.dayflow.action.START_GATE_START";
-    public static final String ACTION_STOP = "com.luohaowen.dayflow.action.START_GATE_STOP";
-    public static final String EXTRA_EVENT_ID = "event_id";
-    private static final int NOTIFICATION_ID = 990021;
-    private static final int FSI_NOTIFICATION_ID = 990022;
-    public static volatile boolean RUNNING = false;
-    public static volatile boolean SOUND_ENABLED = false;
-
+    private static volatile long activeId = -1L;
+    private static StartGateService active;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AlarmTone tone;
     private PowerManager.WakeLock wakeLock;
-    private long eventId = -1L;
-    private long lastRelaunchElapsed;
-    private boolean fsiPosted;
 
-    private final Runnable relaunchTicker = new Runnable() {
-        @Override
-        public void run() {
-            if (!RUNNING) {
-                return;
-            }
-            if (SOUND_ENABLED) {
-                if (tone == null) {
-                    tone = new AlarmTone(getApplicationContext());
-                }
-                tone.start(null);
-            } else if (tone != null) {
-                tone.stop();
-            }
-            if (StartGateActivity.isVisible) {
-                cancelFsi();
-            } else {
-                if (!fsiPosted) {
-                    postFsi();
-                }
-                long now = SystemClock.elapsedRealtime();
-                if (now - lastRelaunchElapsed > 1500L) {
-                    lastRelaunchElapsed = now;
-                    launchGate();
-                }
-            }
-            handler.postDelayed(this, 800L);
-        }
-    };
-
-    public static void startForce(Context context, long eventId) {
-        Intent intent = new Intent(context, StartGateService.class);
-        intent.setAction(ACTION_START);
-        intent.putExtra(EXTRA_EVENT_ID, eventId);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(intent);
-        } else {
-            context.startService(intent);
-        }
+    static boolean running(long id) {
+        return activeId == id && active != null;
     }
 
-    public static void stop(Context context) {
-        context.stopService(new Intent(context, StartGateService.class));
+    static void startForce(Context context, long eventId) {
+        context.startForegroundService(new Intent(context, StartGateService.class)
+                .putExtra(StartGateActivity.EXTRA_EVENT_ID, eventId));
     }
 
-    public static void setSoundEnabled(boolean enabled) {
-        SOUND_ENABLED = enabled;
+    static void stop(Context context, long id) {
+        if (running(id)) context.stopService(new Intent(context, StartGateService.class));
+        context.getSystemService(NotificationManager.class).cancel(ReminderReceiver.notificationId(id, 1));
     }
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        tone = new AlarmTone(this);
-        PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (powerManager != null) {
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dayflow:startgate");
-            wakeLock.acquire();
+    static void setSoundEnabled(long id, boolean enabled) {
+        if (running(id)) active.sound(enabled);
+    }
+
+    private void sound(boolean enabled) {
+        if (enabled) tone.start(null);
+        else tone.stop();
+    }
+
+    // 已经看到确认页时收起系统横幅，免得它遮住返回和「任务还没开始」。
+    static void gateVisible(Event event) {
+        if (!running(event.id)) return;
+        int id = ReminderReceiver.notificationId(event.id, 1);
+        PendingIntent pending = PendingIntent.getActivity(active, id, StartGateActivity.alarm(active, event.id),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        active.startForeground(ReminderReceiver.notificationId(event.id, 9),
+                new Notification.Builder(active, DayFlowApp.CHANNEL_FORCE_SERVICE)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle(event.title)
+                        .setContentText("等待确认开始 · 尚未计时")
+                        .setOngoing(true)
+                        .setContentIntent(pending).build());
+        active.getSystemService(NotificationManager.class).cancel(id);
+    }
+
+    static Notification notification(Context context, Event event) {
+        int id = ReminderReceiver.notificationId(event.id, 1);
+        PendingIntent pending = PendingIntent.getActivity(context, id, StartGateActivity.alarm(context, event.id),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = new Notification.Builder(context, DayFlowApp.CHANNEL_GATE)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("确认开始 · " + event.title)
+                .setContentText(TimeUtils.rangeText(event) + "  点击确认开始或暂不开始")
+                .setColor(context.getColor(R.color.primary_dark))
+                .setCategory(Notification.CATEGORY_ALARM)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(pending)
+                .setFullScreenIntent(pending, true)
+                .addAction(0, "去确认", pending);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
+        return builder.build();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            stopEverything();
+        long id = intent == null ? -1L : intent.getLongExtra(StartGateActivity.EXTRA_EVENT_ID, -1L);
+        Event event = EventDb.get(this).getById(id);
+        long now = System.currentTimeMillis();
+        if (!StartGateActivity.canConfirm(event, now, false)) {
+            if (active == null || running(id)) stopSelf(startId);
             return START_NOT_STICKY;
         }
-        eventId = intent != null ? intent.getLongExtra(EXTRA_EVENT_ID, -1L) : -1L;
-        if (eventId < 0) {
-            stopEverything();
-            return START_NOT_STICKY;
-        }
-        RUNNING = true;
         DayFlowApp.ensureChannels(this);
-        startForegroundCompat(buildForegroundNotification());
-        if (!StartGateActivity.isVisible && !fsiPosted) {
-            postFsi();
+        if (activeId > 0 && activeId != id) stopForeground(STOP_FOREGROUND_REMOVE);
+        active = this;
+        activeId = id;
+        if (StartGateActivity.visibleId == id) gateVisible(event);
+        else startForeground(ReminderReceiver.notificationId(id, 1), notification(this, event));
+        if (tone == null) tone = new AlarmTone(this);
+        sound(event.remind);
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager.class)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dayflow:startgate");
+            wakeLock.setReferenceCounted(false);
         }
-        if (SOUND_ENABLED) {
-            if (tone == null) {
-                tone = new AlarmTone(this);
-            }
-            tone.start(null);
-        }
-        handler.removeCallbacks(relaunchTicker);
-        handler.postDelayed(relaunchTicker, 800L);
-        return START_STICKY;
-    }
-
-    private void startForegroundCompat(Notification notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
-        }
-    }
-
-    private Notification buildForegroundNotification() {
-        PendingIntent pending = gatePendingIntent();
-        return new Notification.Builder(this, DayFlowApp.CHANNEL_FORCE_SERVICE)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("开始确认进行中")
-                .setContentText("答对题目并确认开始后才会结束")
-                .setColor(getColor(R.color.primary_dark))
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setOngoing(true)
-                .setAutoCancel(false)
-                .setContentIntent(pending)
-                .addAction(0, "去确认", pending)
-                .build();
-    }
-
-    private void postFsi() {
-        PendingIntent pending = gatePendingIntent();
-        Notification notification = new Notification.Builder(this, DayFlowApp.CHANNEL_FORCE_REVIEW)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("学习任务要开始了")
-                .setContentText("答对数学题并确认开始")
-                .setStyle(new Notification.BigTextStyle().bigText(
-                        "学习任务到开始时间了。完成数学题并点击确认开始后才会结束。"))
-                .setColor(getColor(R.color.primary_dark))
-                .setCategory(Notification.CATEGORY_ALARM)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setOngoing(true)
-                .setAutoCancel(false)
-                .setContentIntent(pending)
-                .setFullScreenIntent(pending, true)
-                .addAction(0, "去确认", pending)
-                .build();
-        NotificationManager manager =
-                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.notify(FSI_NOTIFICATION_ID, notification);
-            fsiPosted = true;
-        }
-    }
-
-    private void cancelFsi() {
-        if (fsiPosted) {
-            NotificationManager manager =
-                    (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) {
-                manager.cancel(FSI_NOTIFICATION_ID);
-            }
-            fsiPosted = false;
-        }
-    }
-
-    private PendingIntent gatePendingIntent() {
-        Intent intent = new Intent(this, StartGateActivity.class)
-                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                .putExtra(StartGateActivity.EXTRA_EVENT_ID, eventId);
-        return PendingIntent.getActivity(this, 816002, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private void launchGate() {
-        try {
-            startActivity(new Intent(this, StartGateActivity.class)
-                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                    .putExtra(StartGateActivity.EXTRA_EVENT_ID, eventId));
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void stopEverything() {
-        RUNNING = false;
-        fsiPosted = false;
-        handler.removeCallbacks(relaunchTicker);
-        if (tone != null) {
-            tone.stop();
-        }
-        NotificationManager manager =
-                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.cancel(NOTIFICATION_ID);
-            manager.cancel(FSI_NOTIFICATION_ID);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } else {
-            stopForeground(true);
-        }
-        stopSelf();
+        long remaining = Math.max(1L, event.endAt - now);
+        wakeLock.acquire(remaining);
+        handler.removeCallbacksAndMessages(null);
+        handler.postDelayed(() -> stopSelf(startId), remaining);
+        return START_REDELIVER_INTENT;
     }
 
     @Override
     public void onDestroy() {
-        RUNNING = false;
-        fsiPosted = false;
-        handler.removeCallbacks(relaunchTicker);
-        if (tone != null) {
-            tone.stop();
-        }
-        NotificationManager manager =
-                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager != null) {
-            manager.cancel(NOTIFICATION_ID);
-            manager.cancel(FSI_NOTIFICATION_ID);
-        }
-        if (wakeLock != null && wakeLock.isHeld()) {
-            wakeLock.release();
-        }
+        active = null;
+        activeId = -1L;
+        handler.removeCallbacksAndMessages(null);
+        if (tone != null) tone.stop();
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        stopForeground(STOP_FOREGROUND_REMOVE);
         super.onDestroy();
     }
 

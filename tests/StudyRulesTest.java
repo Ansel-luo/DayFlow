@@ -130,6 +130,57 @@ public final class StudyRulesTest {
         check("--".equals(totals().completion()) && "--".equals(totals().concentration()), "empty day");
     }
 
+    private static void elapsedProgress() {
+        Event study = plan(60);
+        StudyStats.DayProgress day = new StudyStats.DayProgress();
+        day.add(study, study.startAt - 1);
+        check(day.elapsed == 0 && "--".equals(day.rate()), "no future plan collected");
+        StudyStats before = new StudyStats();
+        before.add(study, study.startAt - MINUTE);
+        check(before.scheduled == 60 && before.planned == 0, "scheduled before settlement");
+        study.studyStartedAt = study.startAt = 90 * MINUTE;
+        study.completed = study.reviewed = true;
+        study.endAt = 120 * MINUTE;
+        study.timerAccumulatedMs = 30 * MINUTE;
+        study.actualStudyMinutes = 25;
+        StudyStats settled = totals(study);
+        check(settled.earlyMinutes == 10 && settled.lateMinutes == 0, "actual early start");
+        check(settled.scheduled == 60 && settled.planned == 60 && settled.credited == 25,
+                "early start and end keep original plan");
+        check(settled.available == 30 && "83%".equals(settled.concentration()), "early net time");
+        day.add(study, 120 * MINUTE + 59000);
+        check(day.elapsed == 20 && day.credited == 20, "cap at full elapsed minutes");
+        Event task = plan(50);
+        task.taskType = Event.TYPE_OTHER;
+        task.completed = true;
+        task.actualDoingMinutes = 5;
+        day.add(task, 120 * MINUTE);
+        check(day.elapsed == 40 && day.credited == 25 && "63%".equals(day.rate()),
+                "home counts time for both study and other");
+        day = new StudyStats.DayProgress();
+        day.add(study, 200 * MINUTE);
+        check(day.elapsed == 60 && day.credited == 25 && "42%".equals(day.rate()), "end of day");
+        Event rescheduled = plan(60);
+        rescheduled.movedTo = 12;
+        rescheduled.movedAt = rescheduled.startAt - 1;
+        day.add(rescheduled, 200 * MINUTE);
+        check(day.elapsed == 60 && totals(rescheduled).scheduled == 0, "early reschedule excluded");
+        rescheduled.bad = true;
+        day.add(rescheduled, 200 * MINUTE);
+        check(day.elapsed == 120 && "21%".equals(day.rate()), "failed original retained");
+        task.planKind = Event.KIND_QUICK;
+        day.add(task, 200 * MINUTE);
+        check(day.elapsed == 120 && day.credited == 25, "quick outside planned time");
+        Event deferred = plan(30);
+        deferred.startDeferred = true;
+        deferred.completed = deferred.reminded = true;
+        check(StudyStats.needsReview(deferred) && TimeUtils.reviewLimit(deferred, deferred.endAt) == 0,
+                "deferred needs zero confirmation");
+        deferred.reviewed = true;
+        check(StudyStats.failed(deferred) && !StudyStats.done(deferred) && !StudyStats.needsReview(deferred),
+                "confirmed zero stays failed");
+    }
+
     public static void main(String[] args) {
         long none = Long.MAX_VALUE;
         Event a = range(10, 30);
@@ -183,6 +234,7 @@ public final class StudyRulesTest {
         check(TimeUtils.elapsedMinutes(60000) == 1, "one minute");
         check(TimeUtils.elapsedMinutes(60001) == 2, "round up once");
         studyRecords();
+        elapsedProgress();
         System.out.println(checks + " checks passed");
     }
 }

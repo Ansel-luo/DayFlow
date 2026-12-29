@@ -111,7 +111,7 @@ public class AlarmSoundService extends Service {
         }
 
         final Event event = EventDb.get(this).getById(eventId);
-        if (event == null) {
+        if (event == null || event.reviewed) {
             stopEverything();
             return START_NOT_STICKY;
         }

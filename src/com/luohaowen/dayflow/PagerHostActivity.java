@@ -122,6 +122,10 @@ public class PagerHostActivity extends ActivityGroup {
         LocalActivityManager manager = getLocalActivityManager();
         if (page == PAGE_LEFT && manager.getActivity("left") instanceof UnplannedActivity) {
             ((UnplannedActivity) manager.getActivity("left")).load();
+        } else if (page == PAGE_MAIN && manager.getActivity("main") instanceof MainActivity) {
+            ((MainActivity) manager.getActivity("main")).refresh();
+        } else if (page == PAGE_STATS && manager.getActivity("stats") instanceof StatsActivity) {
+            ((StatsActivity) manager.getActivity("stats")).render();
         }
     }
 
@@ -152,8 +156,9 @@ public class PagerHostActivity extends ActivityGroup {
         super.onResume();
         // 意外退出或进程重建后仍需补完已结束的学习计时。
         long pending = EventDb.get(this).pendingTimerReview();
-        if (pending > 0) {
+        if (pending > 0 && !ReviewActivity.isVisible) {
             startActivity(new Intent(this, ReviewActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(ReviewActivity.EXTRA_EVENT_ID, pending)
                     .putExtra(ReviewActivity.EXTRA_FORCE, AlarmSoundService.ACTIVE_EVENT_ID == pending));
         }
